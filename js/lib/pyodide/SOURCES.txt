@@ -1,0 +1,5 @@
+Pyodide 0.26.4 (MPL 2.0, see LICENSE)
+Sources: https://github.com/pyodide/pyodide/tree/0.26.4
+Runtime files from https://registry.npmjs.org/pyodide/-/pyodide-0.26.4.tgz
+Includes CPython 3.12.1 (see LICENSE-PYTHON)
+Sources: https://github.com/python/cpython/tree/v3.12.1
