@@ -1,6 +1,6 @@
 // Change the release number whenever the application files change.
 const prefix = 'barnocraft:' + self.registration.scope + ':';
-const cacheName = prefix + '5';
+const cacheName = prefix + '6';
 const game = new URL('play.html', self.registration.scope).href;
 
 self.addEventListener('install', event => event.waitUntil((async () => {

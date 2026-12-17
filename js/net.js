@@ -258,7 +258,7 @@ BC.NetworkGameplay = {
     if (!hit) return none;
     let { x, y, z } = hit; const block = world.get(x, y, z);
     if (kind === 'mine') {
-      if (BC.Block.immutable(block)) return none;
+      if (BC.Block.immutable(block) || (!creative && !BC.canMine(block,held))) return none;
       if (!BC.SOLID[block] && !BC.Block.crop(block) && block !== B.LANTERN && block !== B.TORCH) return none;
       if (block === B.LOG && !creative) world.fellTree(x, y, z, direction);
       if (BC.Block.crop(block) && !creative) world.harvestCrop(x, y, z, inv);

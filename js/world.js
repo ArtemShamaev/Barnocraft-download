@@ -85,12 +85,13 @@ class World {
     this.sheepClock = 0; this.zombieSpawnClock = 0; this.fishSpawnClock = 5; this.hellSpawnClock = 25;
     this.dayTime = .28; this.gameClock = 0; this.cropGrowthClock = 0;
     this.fallingSand = new Set(); this.sandClock = 0;
-    this.goal = 0; this.keepInventory = false; this.blockRevision = 0;
+    this.goal = 0; this.villages = []; this.residents = []; this.keepInventory = false; this.blockRevision = 0;
     this.listeners = [];
     this.water = new WaterSimulation(this);
     this.mods = new BC.ModWorld(this);
     if (this.features && dimension === 'SURFACE' && !options.restoring) {
       this.generateRuins();
+      BC.Villages.generate(this); this.residents = BC.Villages.residents(this.villages);
       this.spawnSheepNear({ x: this.width / 2, y: 0, z: this.depth / 2 }, 24, new BC.Rng(BC.salts(this.seed).sheep), 12, 56);
     }
   }
@@ -101,7 +102,7 @@ class World {
     for (let ox = 0; ox + 160 <= this.width; ox += 160) {
       for (let oz = 0; oz + 160 <= this.depth; oz += 160) {
         const x = ox + 24 + random.nextInt(112), z = oz + 24 + random.nextInt(112);
-        if (this.protectedSpawn(x, z, 22) || BC.Terrain.river(this.seed, x, z) ||
+        if (this.protectedSpawn(x, z, 42) || BC.Terrain.river(this.seed, x, z) ||
             this.portals.some(p => Math.hypot(p.x - x, p.z - z) < 20)) continue;
         const pyramid = this.desert(x, z), radius = pyramid ? 5 : 3;
         const ground = this.groundHeight(x, z);
@@ -144,6 +145,7 @@ class World {
     return [x, (v - x) / this.width, z];
   }
   groundHeight(x, z) {
+    for (const s of this.villages) if (Math.abs(x-s.x)<=13 && Math.abs(z-s.z)<=13) return s.y;
     return this.dimension === 'HELL_FOREST' ? BC.HellTerrain.height(this.seed, x, z) : this.features ? BC.Terrain.height(this.seed, x, z) : 5;
   }
   desert(x, z) { return this.dimension === 'SURFACE' && this.features && BC.Terrain.desert(this.seed, x, z); }
@@ -155,6 +157,7 @@ class World {
     if (result) { this.regions.delete(key); this.regions.set(key, result); }
     else {
       result = new BC.Region(this.seed, rx * R, rz * R, this.width, this.depth, this.features, this.dimension);
+      BC.Villages.apply(this, result);
       this.regions.set(key, result);
       if (this.regions.size > BC.REGION_CACHE_LIMIT) {
         const oldest = this.regions.keys().next().value; this.regions.delete(oldest);
@@ -201,8 +204,8 @@ class World {
     const door = this.doorAt(x, y, z);
     if (door) this.removeDoor(door);
     this.write(x, y, z, block);
-    if (block === B.SAND) this.fallingSand.add(k);
-    if (!SOLID[block] && this.get(x, y + 1, z) === B.SAND) this.fallingSand.add(this.key(x, y + 1, z));
+    if (block === B.SAND || block === B.GRAVEL) this.fallingSand.add(k);
+    if (!SOLID[block] && [B.SAND,B.GRAVEL].includes(this.get(x, y + 1, z))) this.fallingSand.add(this.key(x, y + 1, z));
     if (block === B.CHEST && !this.chests.has(k)) this.chests.set(k, emptyChest());
     this.blockRevision++;
     this.rotations.delete(k);
@@ -226,12 +229,13 @@ class World {
     this.fallingSand = new Set();
     for (const key of pending) {
       const [x, y, z] = this.unkey(key);
-      if (y <= 0 || this.get(x, y, z) !== B.SAND) continue;
+      const falling = this.get(x,y,z);
+      if (y <= 0 || (falling !== B.SAND && falling !== B.GRAVEL)) continue;
       const below = this.get(x, y - 1, z);
       if (below !== B.AIR && below !== B.WATER) continue;
       this.set(x, y, z, B.AIR);
-      if (player?.intersects(x, y - 1, z)) this.drop('SAND', 1, x, y, z);
-      else this.set(x, y - 1, z, B.SAND);
+      if (player?.intersects(x, y - 1, z)) this.drop(BC.blockItem(falling), 1, x, y, z);
+      else this.set(x, y - 1, z, falling);
     }
   }
 
@@ -478,12 +482,9 @@ class World {
     }
     // Fixed: without a free spot the items drop instead of silently staying in the inventory.
     if (!found) { this.dropInventory(inventory, position); return; }
-    const contents = [];
-    for (let i = 0; i < 27; i++) {
-      if (i < BC.Inventory.SLOT_COUNT) contents.push(inventory.slotAtIndex(i));
-      else if (i < BC.Inventory.SLOT_COUNT + BC.Inventory.CRAFT_SIZE) contents.push(inventory.craftSlotAt(i - BC.Inventory.SLOT_COUNT));
-      else contents.push(EMPTY);
-    }
+    const contents = [...inventory.slots,...inventory.craft].filter(s => s.item);
+    for (const s of contents.splice(27)) this.dropStack(s,cx,cy,cz);
+    while (contents.length < 27) contents.push(EMPTY);
     inventory.clear(); this.write(cx, cy, cz, B.CHEST);
     this.chests.set(this.key(cx, cy, cz), { slots: contents, deathCache: true, opened: false }); this.blockRevision++;
   }
@@ -608,7 +609,7 @@ class World {
   dropStack(slot, x, y, z) { this.drop(slot.item, slot.count, x, y, z, BC.item(slot.item).tool() ? slot.durability : undefined); }
   dropInventory(inventory, position) {
     for (let i = 0; i < BC.Inventory.SLOT_COUNT; i++) { const s = inventory.slotAtIndex(i); if (s && s.item) this.dropStack(s, position.x, position.y, position.z); }
-    for (let i = 0; i < BC.Inventory.CRAFT_SIZE; i++) { const s = inventory.craftSlotAt(i); if (s && s.item) this.dropStack(s, position.x, position.y, position.z); }
+    for (let i = 0; i < inventory.craft.length; i++) { const s = inventory.craftSlotAt(i); if (s && s.item) this.dropStack(s, position.x, position.y, position.z); }
     inventory.clear();
   }
   /** Picks up items around a point; anything that does not fit stays on the ground. */
@@ -964,7 +965,7 @@ class World {
     const slotsOut = s => s.item ? { item: s.item, count: s.count, durability: s.durability || 0 } : null;
     return {
       seed: this.seed, dimension: this.dimension, dayTime: this.dayTime, goal: this.goal, keepInventory: this.keepInventory,
-      edits: editsByBlock, placedTorches: true, fallingSand: [...this.fallingSand],
+      villages: this.villages, edits: editsByBlock, placedTorches: true, fallingSand: [...this.fallingSand],
       rotations: Array.from(this.rotations),
       doors: Array.from(this.doors.values()).map(d => ({ ...d })),
       stonecutters: Array.from(this.stonecutters, ([k, s]) => [k, { coal: slotsOut(s.coal), stone: slotsOut(s.stone), output: slotsOut(s.output), recipe: s.recipe }]),
@@ -1050,6 +1051,14 @@ class World {
       .map(z => ({ x: z.x, y: z.y, z: z.z, health: Math.min(8, z.health), cooldown: z.cooldown || 0, vy: z.vy || 0, heading: z.heading || 0, id: z.id || 'zombie:' + BC.uuid() }));
     this.hellMobs = (saved.hellMobs || []).filter(m => finite(m.x, m.y, m.z) && (m.kind === 'IMP' || m.kind === 'BOAR') && m.health >= 1)
       .map(m => ({ ...m }));
+    if (fresh && this.features && this.dimension === 'SURFACE') {
+      if (Array.isArray(saved.villages)) {
+        this.villages = saved.villages.filter(s => s && [s.x,s.y,s.z].every(Number.isInteger)
+          && this.inside(s.x-13,s.y-1,s.z-13) && this.inside(s.x+13,s.y+10,s.z+13)).slice(0,32);
+      } else if (saved.placedTorches || saved.sheep?.length) BC.Villages.generate(this);
+      this.residents = BC.Villages.residents(this.villages);
+      this.regions.clear(); this.lastRegionKey = -1;
+    }
     if (typeof saved.dayTime === 'number' && saved.dayTime >= 0 && saved.dayTime < 1) this.dayTime = saved.dayTime;
     this.goal = Math.max(0, saved.goal | 0); this.keepInventory = !!saved.keepInventory;
     this.blockRevision += 1 + changed.size;

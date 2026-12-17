@@ -24,29 +24,31 @@ const BLOCK_DEFS = [
   ['CROP_2', 'listia.png'], ['CROP_3', 'listia.png'], ['CHEST', 'chest.png'],
   ['HELL_SOIL', 'hell_soil.png'], ['HELL_STONE', 'hell_stone.png'], ['HELL_BASALT', 'hell_basalt.png'],
   ['HELL_LOG', 'hell_log.png'], ['HELL_LEAVES', 'hell_leaves.png'], ['EMBER_CRYSTAL', 'ember_crystal.png'],
-  ['HELL_LAVA', 'hell_lava.png'], ['PORTAL_FRAME', 'portal_frame.png'], ['FOREST_PORTAL', 'forest_portal.png']
+  ['HELL_LAVA', 'hell_lava.png'], ['PORTAL_FRAME', 'portal_frame.png'], ['FOREST_PORTAL', 'forest_portal.png'],
+  ['WORKBENCH','workbench.png'], ['DIAMOND_ORE','diamond_ore.png'], ['GRAVEL','gravel.png'],
+  ['BRICKS','bricks.png'], ['BOOKSHELF','bookshelf.png'], ['BEDROCK','bedrock.png'], ['COBBLE','cobble.png']
 ];
 const B = BC.B = {};
 BC.BLOCK_NAMES = BLOCK_DEFS.map(d => d[0]);
 BC.BLOCK_TEXTURES = BLOCK_DEFS.map(d => d[1]);
 BLOCK_DEFS.forEach((d, i) => { B[d[0]] = i; });
 BC.BLOCK_COUNT = BLOCK_DEFS.length;
-BC.HOTBAR_SIZE = 10;
+BC.HOTBAR_SIZE = 9;
 
 const isCrop = b => b >= B.CROP_0 && b <= B.CROP_3;
 const table = fn => { const t = new Uint8Array(BC.BLOCK_COUNT); for (let b = 0; b < t.length; b++) t[b] = fn(b) ? 1 : 0; return t; };
 const SOLID = table(b => b !== B.FOREST_PORTAL && b !== B.HELL_LAVA && b !== B.AIR && b !== B.WATER && b !== B.ROTATOR
   && b !== B.TORCH && b !== B.LANTERN && !isCrop(b));
-const IMMUTABLE = table(b => b === B.PORTAL_FRAME || b === B.FOREST_PORTAL);
+const IMMUTABLE = table(b => b === B.BEDROCK || b === B.PORTAL_FRAME || b === B.FOREST_PORTAL);
 const DOOR = table(b => b === B.DOOR || b === B.DOOR_TOP);
 const BED = table(b => b === B.BED || b === B.BED_HEAD);
 // Partial models admit light through the empty space in their voxel.
 const BLOCKS_LIGHT = table(b => SOLID[b] && !DOOR[b] && !BED[b] && b !== B.STAIRS && b !== B.STONECUTTER
   && b !== B.GLASS && b !== B.LEAVES && b !== B.HELL_LEAVES);
-const WOOD = table(b => [B.HELL_LOG, B.HELL_LEAVES, B.LOG, B.PLANKS, B.DOOR, B.DOOR_TOP, B.STAIRS, B.LEAVES, B.BED, B.BED_HEAD, B.CHEST].includes(b));
+const WOOD = table(b => [B.HELL_LOG, B.HELL_LEAVES, B.LOG, B.PLANKS, B.WORKBENCH, B.BOOKSHELF, B.DOOR, B.DOOR_TOP, B.STAIRS, B.LEAVES, B.BED, B.BED_HEAD, B.CHEST].includes(b));
 const STONE_MAT = table(b => [B.HELL_STONE, B.HELL_BASALT, B.EMBER_CRYSTAL, B.STONE, B.DEEPSTONE, B.COAL_ORE, B.IRON_ORE,
-  B.GOLD_ORE, B.STONECUTTER, B.FURNACE, B.CASTING_TABLE, B.WELDER].includes(b));
-const EARTH = table(b => b === B.HELL_SOIL || b === B.GRASS || b === B.SAND);
+  B.GOLD_ORE, B.DIAMOND_ORE, B.COBBLE, B.BRICKS, B.STONECUTTER, B.FURNACE, B.CASTING_TABLE, B.WELDER].includes(b));
+const EARTH = table(b => b === B.HELL_SOIL || b === B.GRASS || b === B.SAND || b === B.GRAVEL);
 BC.SOLID = SOLID; BC.BLOCKS_LIGHT = BLOCKS_LIGHT;
 
 BC.Block = {
@@ -77,6 +79,9 @@ BC.Block = {
   },
   breakTime(b, tool) {
     const base = BC.Block.baseBreakTime(b);
+    const stats = BC.toolStats[tool];
+    if (stats && ((stats.kind === 'AXE' && WOOD[b]) || (stats.kind === 'PICKAXE' && STONE_MAT[b])
+        || (stats.kind === 'SHOVEL' && EARTH[b]))) return base / stats.speed;
     if (isCrop(b) && tool === 'STONE_HOE') return base * .5;
     if ((b === B.STONE || b === B.DEEPSTONE) && tool === 'SHARP_STICK') return base * .5;
     if (WOOD[b] && tool === 'STONE_AXE') return base * .35;
@@ -131,7 +136,7 @@ class ItemType {
   maxDurability() {
     if (this.id.includes(':')) return this.customDurability;
     if (this.mold()) return 32;
-    if (this.id === 'WOOD_SWORD') return 45;
+    if (BC.toolStats[this.id]) return BC.toolStats[this.id].durability;
     if (this.id === 'STONE_SWORD') return 80;
     if (this.id === 'SHARP_STICK') return 20;
     if (['STONE_AXE', 'STONE_PICKAXE', 'STONE_SHOVEL', 'STONE_HOE'].includes(this.id)) return 80;
@@ -139,7 +144,12 @@ class ItemType {
     return 0;
   }
 }
-BC.weaponDamage = item => ({ WOOD_SWORD: 3, STONE_SWORD: 4, IRON_SWORD: 5 })[item] || 1;
+BC.toolStats = Object.create(null);
+BC.weaponDamage = item => BC.toolStats[item]?.damage || 1;
+BC.canMine = (block, tool) => {
+  const tier = block === B.DIAMOND_ORE || block === B.GOLD_ORE ? 2 : block === B.IRON_ORE ? 1 : -1;
+  return tier < 0 || (BC.toolStats[tool]?.kind === 'PICKAXE' && BC.toolStats[tool].tier >= tier);
+};
 const TOOLS = new Set(['WOOD_SWORD', 'STONE_SWORD', 'IRON_SWORD', 'BOW', 'SHARP_STICK', 'STONE_AXE', 'STONE_PICKAXE', 'STONE_SHOVEL', 'STONE_HOE', 'IRON_AXE', 'IRON_PICKAXE',
   'IRON_SHOVEL', 'GOLD_AXE', 'GOLD_PICKAXE', 'GOLD_SHOVEL', 'ROTATOR']);
 function intIn(v, min, max) {
@@ -149,6 +159,9 @@ function intIn(v, min, max) {
 [
   ['WOOD_SWORD', 'Деревянный меч', 'wood_sword.png'], ['STONE_SWORD', 'Каменный меч', 'stone_sword.png'],
   ['IRON_SWORD', 'Железный меч', 'iron_sword.png'], ['BOW', 'Лук', 'bow.png'], ['ARROW', 'Стрела', 'arrow.png'],
+  ['WORKBENCH','Верстак','workbench.png'], ['DIAMOND','Алмаз','diamond.png'], ['EMERALD','Изумруд','emerald.png'],
+  ['GRAVEL','Гравий','gravel.png'], ['BRICKS','Кирпичи','bricks.png'], ['COBBLE','Булыжник','cobble.png'],
+  ['BOOKSHELF','Книжный шкаф','bookshelf.png'], ['THREAD','Нить','thread.png'],
   ['PEBBLE', 'Камушек', 'pebble.png'], ['COAL', 'Уголь', 'coal_item.png'], ['IRON', 'Железо', 'iron.png'],
   ['IRON_INGOT', 'Железный слиток', 'iron_ingot.png'], ['MUTTON', 'Баранина', 'mutton.png'],
   ['COOKED_MUTTON', 'Жареная баранина', 'cooked_mutton.png'], ['WOOL', 'Шерсть', 'wool.png'], ['TORCH', 'Факел', 'torch.png'],
@@ -178,6 +191,17 @@ function intIn(v, min, max) {
   ['HELL_LOG', 'Багровый ствол', 'hell_log.png'], ['HELL_LEAVES', 'Багровая листва', 'hell_leaves.png'],
   ['EMBER_CRYSTAL', 'Жар-кристалл', 'ember_crystal.png']
 ].forEach(([id, title, texture]) => new ItemType(id, title, texture));
+
+for (const [tier, material] of ['WOOD','STONE','IRON','DIAMOND'].entries()) {
+  for (const [kind, title] of Object.entries({ PICKAXE:'кирка', AXE:'топор', SHOVEL:'лопата', SWORD:'меч' })) {
+    const id = material + '_' + kind;
+    const adjective = ['Деревянн','Каменн','Железн','Алмазн'][tier] + (title.endsWith('а') ? 'ая' : 'ый');
+    if (!REGISTRY.has(id)) new ItemType(id, adjective + ' ' + title, id.toLowerCase() + '.png');
+    TOOLS.add(id);
+    BC.toolStats[id] = { tier, kind, speed: [2,3,5,7][tier], durability: [1500,4000,15000,50000][tier],
+      damage: kind === 'SWORD' ? 4 + tier : kind === 'AXE' ? 3 + tier : 2 + Math.floor(tier / 2) };
+  }
+}
 
 const MOD_ID = /^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$/;
 BC.Items = {
@@ -228,13 +252,15 @@ BC.item = id => BC.Items.get(id);
 
 /** Item ↔ placeable block, matching Inventory.toBlock in the Java edition. */
 const ITEM_TO_BLOCK = {
+  WORKBENCH:B.WORKBENCH, GRAVEL:B.GRAVEL, BRICKS:B.BRICKS, COBBLE:B.COBBLE, BOOKSHELF:B.BOOKSHELF,
   HELL_SOIL: B.HELL_SOIL, HELL_STONE: B.HELL_STONE, HELL_BASALT: B.HELL_BASALT, HELL_LOG: B.HELL_LOG, HELL_LEAVES: B.HELL_LEAVES,
   EMBER_CRYSTAL: B.EMBER_CRYSTAL, DIRT: B.GRASS, STONE: B.STONE, SAND: B.SAND, PLANK: B.PLANKS, GLASS: B.GLASS, WOOD: B.LOG,
   COAL: B.COAL_ORE, IRON: B.IRON_ORE, GOLD: B.GOLD_ORE, ROTATOR: B.ROTATOR, DEEPSTONE: B.DEEPSTONE, DOOR: B.DOOR, STAIRS: B.STAIRS,
   STONECUTTER: B.STONECUTTER, FURNACE: B.FURNACE, CHEST: B.CHEST, TORCH: B.TORCH, LANTERN: B.LANTERN, BED: B.BED, WATER: B.WATER
 };
 BC.toBlock = item => item && ITEM_TO_BLOCK[item] !== undefined ? ITEM_TO_BLOCK[item] : null;
-const BLOCK_TO_ITEM = {};
+const BLOCK_TO_ITEM = { [B.DIAMOND_ORE]: 'DIAMOND' };
+for (const id of ['WORKBENCH','GRAVEL','BRICKS','BOOKSHELF','COBBLE']) BLOCK_TO_ITEM[B[id]] = id;
 [['HELL_SOIL', 'HELL_SOIL'], ['HELL_STONE', 'HELL_STONE'], ['HELL_BASALT', 'HELL_BASALT'], ['HELL_LOG', 'HELL_LOG'],
  ['HELL_LEAVES', 'HELL_LEAVES'], ['EMBER_CRYSTAL', 'EMBER_CRYSTAL'], ['GRASS', 'DIRT'], ['STONE', 'STONE'], ['SAND', 'SAND'],
  ['PLANKS', 'PLANK'], ['GLASS', 'GLASS'], ['LOG', 'WOOD'], ['COAL_ORE', 'COAL'], ['IRON_ORE', 'IRON'], ['GOLD_ORE', 'GOLD'],

@@ -282,6 +282,11 @@ BC.Cheats = {
     if (!args[0]) return 'Введите команду';
     const p = player.position;
     switch (args[0].toLowerCase()) {
+      case 'locate': {
+        const site = BC.Villages.nearest(world,p);
+        if (args[1] !== 'village' || !site) return 'Деревня не найдена';
+        return 'Деревня: ' + [site.x,site.y+1,site.z+4].join(' ');
+      }
       case 'give': return give(args, inventory);
       case 'summon':
       case 'spawn': return spawn(args, world, p);
@@ -379,6 +384,11 @@ function teleport(args, world, p) {
     if (SOLID[world.get(x, y, z)] || SOLID[world.get(x, y + 1, z)]) return 'Место занято';
     Object.assign(p, { x: x + .5, y, z: z + .5 });
     return 'Телепортировано';
+  }
+  if (args[1] === 'village') {
+    const site = BC.Villages.nearest(world,p);
+    if (!site) return 'Деревня не найдена';
+    return teleport(['tp',String(site.x),String(site.y+1),String(site.z+4)],world,p);
   }
   if (args[1] === 'ruins') {
     const sites = [...world.chests].filter(([key, c]) => !c.deathCache && c.ruin).map(([key]) => world.unkey(key));

@@ -181,6 +181,23 @@ function tint(model, brightness, hurt) {
 const flat = color => new THREE.MeshBasicMaterial({ color });
 const textured = (map, color = 0xffffff) => new THREE.MeshBasicMaterial({ map, color });
 
+function villagerModel(job) {
+  const m = new THREE.Group(), robe = flat(BC.jobs[job].color), skin = flat(0xc58b65);
+  part(m,'Coat',.63,1,.43,0,.79,0,robe);
+  part(m,'Head',.58,.59,.56,0,1.58,0,skin);
+  part(m,'Nose',.12,.2,.17,0,1.49,.33,skin);
+  part(m,'Arms',.76,.23,.26,0,1.04,.28,robe);
+  part(m,'Belt',.65,.12,.46,0,.72,0,flat(0x432d24));
+  for (const sign of [-1,1]) {
+    part(m,'Boot',.24,.32,.32,sign*.15,.16,0,flat(0x382a23));
+    part(m,'Eye',.085,.06,.025,sign*.13,1.62,.29,flat(0x193b30));
+  }
+  if(job===0) part(m,'Hat',.82,.12,.84,0,1.87,0,flat(0xe4bb54));
+  if(job===1) part(m,'Apron',.46,.75,.04,0,.81,.24,flat(0x744431));
+  if(job===2) part(m,'Cap',.62,.14,.59,0,1.86,0,flat(0xae3d36));
+  return m;
+}
+
 function sheepModel() {
   const n = new THREE.Group(), wool = textured(canvasTexture(BC.Textures.source('wool.png'), 'wool')), face = textured(canvasTexture(BC.Textures.source('sheep_skin.png'), 'sheep_skin')),
     legs = textured(canvasTexture(BC.Textures.source('sheep_legs.png'), 'sheep_legs'));
@@ -306,7 +323,7 @@ class WorldView {
     this.chunks = new Map(); this.versions = new Map(); this.pending = new Set(); this.dirty = new Set();
     this.desired = new Set(); this.completed = [];
     this.entities = new THREE.Group(); this.group.add(this.entities);
-    this.sheepModels = []; this.zombieModels = []; this.fishModels = [];
+    this.traders = new Map(); this.sheepModels = []; this.zombieModels = []; this.fishModels = [];
     this.hellModels = new Map(); this.modModels = new Map(); this.dropSprites = [];
     this.arrows = new THREE.Group(); this.group.add(this.arrows);
     this.workers = [];
@@ -445,6 +462,19 @@ class WorldView {
       while (models.length < list.length) { const m = factory(); models.push(m); this.entities.add(m); }
       while (models.length > list.length) this.entities.remove(models.pop());
     };
+    const nearby = w.residents.filter(v=>Math.hypot(v.x-px,v.z-pz)<40);
+    for (const [v,m] of this.traders) if (!nearby.includes(v)) {
+      this.entities.remove(m); m.traverse(o=>o.material?.dispose()); this.traders.delete(v);
+    }
+    for (const v of nearby) {
+      if (!this.traders.has(v)) {
+        const m = villagerModel(v.job); this.traders.set(v,m); this.entities.add(m);
+      }
+      const m = this.traders.get(v);
+      m.position.set(v.x,v.y+(v.walking ? .05*Math.abs(Math.sin(v.z*7)) : 0),v.z);
+      m.rotation.y = v.walking ? (v.dir>0 ? 0 : Math.PI) : Math.atan2(px-v.x,pz-v.z);
+      tint(m,this.brightness(v.x,v.y,v.z),false);
+    }
     sync(w.sheep, this.sheepModels, sheepModel);
     w.sheep.forEach((s, i) => {
       const m = this.sheepModels[i]; m.position.set(s.x, s.y, s.z); m.rotation.set(0, -Math.atan2(s.dz, s.dx), 0);
@@ -536,6 +566,65 @@ class WorldView {
   }
 }
 BC.WorldView = WorldView;
+
+// Orthographic foreground keeps the held item clear of nearby blocks.
+BC.HeldItem = class {
+  constructor() {
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.OrthographicCamera(-1,1,1,-1,.1,10);
+    this.camera.position.z = 4;
+    this.swing = 0;
+    this.material = new THREE.MeshLambertMaterial();
+    this.pixels = new THREE.InstancedMesh(box(1,1,1),this.material,256);
+    this.pixels.frustumCulled = false;
+    this.block = new THREE.Mesh(box(.45,.45,.45),new THREE.MeshLambertMaterial({alphaTest:.5}));
+    const light = new THREE.DirectionalLight(0xffffff,1.3);
+    light.position.set(-2,4,3);
+    this.scene.add(this.block,this.pixels,light,new THREE.AmbientLight(0xffffff,1.25));
+  }
+  equip(item) {
+    this.item = item; this.pack = BC.Textures.pack;
+    const texture = BC.item(item).texture, block = BC.toBlock(item);
+    const solid = block !== null && BC.SOLID[block] && !['DOOR','BED','STAIRS'].includes(item);
+    this.block.visible = solid; this.pixels.visible = !solid;
+    if (solid) {
+      this.block.material.map = canvasTexture(BC.Textures.icon(texture,64),'held:'+this.pack+texture);
+      this.block.material.needsUpdate = true;
+      return;
+    }
+    const data = BC.Textures.icon(texture,16).getContext('2d').getImageData(0,0,16,16).data;
+    const matrix = new THREE.Matrix4(), color = new THREE.Color();
+    let n=0;
+    for (let i=0;i<256;i++) {
+      if (data[i*4+3]<100) continue;
+      matrix.makeScale(.052,.052,.085).setPosition((7.5-i%16)*.052,(7.5-(i>>4))*.052,0);
+      this.pixels.setMatrixAt(n,matrix);
+      this.pixels.setColorAt(n++,color.setRGB(data[4*i]/255,data[4*i+1]/255,data[4*i+2]/255));
+    }
+    this.pixels.count = n;
+    this.pixels.instanceMatrix.needsUpdate = true;
+    if (this.pixels.instanceColor) this.pixels.instanceColor.needsUpdate = true;
+  }
+  draw(game,now,dt) {
+    const id = game.inventory.hotbarItemAt(game.selected);
+    if (!id || game.mapInteraction) return;
+    if (id !== this.item || this.pack !== BC.Textures.pack) this.equip(id);
+    const aspect = game.camera.aspect, mobile = game.touch.enabled;
+    this.camera.left = -aspect; this.camera.right = aspect; this.camera.updateProjectionMatrix();
+    if (game.breakHeld && !this.swing) this.swing = .3;
+    this.swing = Math.max(0,this.swing-dt);
+    const swing = Math.sin(Math.PI*this.swing/.3), bob = game.movement.some(Boolean) ? .035*Math.sin(now*.012) : 0;
+    const model = this.block.visible ? this.block : this.pixels;
+    const size = Math.min(1,aspect)*(mobile ? .73 : 1);
+    model.scale.setScalar(size);
+    model.position.set(aspect*(mobile ? .49 : .64)-size*.22*swing,-.59+bob+.095*swing,0);
+    model.rotation.set(model===this.block ? .32 : 0,-.52,.07+.75*swing);
+    const renderer = game.renderer;
+    renderer.autoClear = false;
+    try { renderer.clearDepth(); renderer.render(this.scene,this.camera); }
+    finally { renderer.autoClear = true; }
+  }
+};
 
 BC.Render = {
   shared, buildAtlas,

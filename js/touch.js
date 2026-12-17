@@ -4,7 +4,7 @@
 (function () {
 'use strict';
 const BC = globalThis.BC;
-const DRAG_SCREENS = new Set(['INVENTORY', 'STONECUTTER', 'FURNACE', 'CHEST']);
+const DRAG_SCREENS = new Set(['INVENTORY', 'WORKBENCH', 'TRADE', 'STONECUTTER', 'FURNACE', 'CHEST']);
 const LONG_PRESS = 450;
 
 class TouchControls {

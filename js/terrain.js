@@ -248,6 +248,16 @@ class Region {
     }
     if (features) {
       Underground.generate(this, BC.mix(seed, ox, oz, 1));
+      const ores = new BC.Rng(BC.mix(seed, ox, oz, 410));
+      for (let x = 0; x < R; x++) for (let z = 0; z < R; z++) this.set(x, 0, z, B.BEDROCK);
+      for (let i = 0; i < 180; i++) {
+        const x = 1 + ores.nextInt(R-2), z = 1 + ores.nextInt(R-2);
+        const depth = this.groundHeight(x,z);
+        const y = 1 + ores.nextInt(Math.max(1, depth - 3));
+        const ore = i < 28 ? B.DIAMOND_ORE : i < 80 ? B.IRON_ORE : i < 125 ? B.COAL_ORE : B.GRAVEL;
+        if (ore === B.DIAMOND_ORE && y > 6) continue;
+        for (const [dx,dz] of [[0,0],[1,0],[0,1]]) if (BC.Block.rock(this.get(x+dx,y,z+dz))) this.set(x+dx,y,z+dz,ore);
+      }
       this.generateTrees(new BC.Rng(BC.mix(salts(seed).trees, ox, oz)), seed);
       Portal.generate(this, seed, dimension, ox, oz, worldWidth, worldDepth);
     }

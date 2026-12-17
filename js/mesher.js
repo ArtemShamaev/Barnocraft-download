@@ -9,7 +9,7 @@ function mesherFactory() {
   const NAMES = ['AIR', 'GRASS', 'STONE', 'SAND', 'PLANKS', 'GLASS', 'LOG', 'LEAVES', 'COAL_ORE', 'IRON_ORE', 'DEEPSTONE', 'DOOR',
     'DOOR_TOP', 'STAIRS', 'ROTATOR', 'STONECUTTER', 'FURNACE', 'TORCH', 'WATER', 'CASTING_TABLE', 'WELDER', 'LANTERN', 'BED',
     'BED_HEAD', 'GOLD_ORE', 'FARMLAND', 'CROP_0', 'CROP_1', 'CROP_2', 'CROP_3', 'CHEST', 'HELL_SOIL', 'HELL_STONE', 'HELL_BASALT',
-    'HELL_LOG', 'HELL_LEAVES', 'EMBER_CRYSTAL', 'HELL_LAVA', 'PORTAL_FRAME', 'FOREST_PORTAL'];
+    'HELL_LOG', 'HELL_LEAVES', 'EMBER_CRYSTAL', 'HELL_LAVA', 'PORTAL_FRAME', 'FOREST_PORTAL', 'WORKBENCH', 'DIAMOND_ORE', 'GRAVEL', 'BRICKS', 'BOOKSHELF', 'BEDROCK', 'COBBLE'];
   const B = {}; NAMES.forEach((n, i) => { B[n] = i; });
   const crop = b => b >= B.CROP_0 && b <= B.CROP_3;
   const door = b => b === B.DOOR || b === B.DOOR_TOP;
@@ -27,7 +27,8 @@ function mesherFactory() {
     'coal.png', 'iron.png', 'deeprock.png', 'door.png', 'stairs.png', 'stonecutter.png', 'furnace.png', 'torch.png', 'water.png',
     'casting_table.png', 'welder.png', 'lantern.png', 'bed.png', 'furnace_side.png', 'pillow.png', 'gold.png', 'farmland.png',
     'chest_wall.png', 'hell_soil.png', 'hell_stone.png', 'hell_basalt.png', 'hell_log.png', 'hell_leaves.png', 'ember_crystal.png',
-    'hell_lava.png', 'portal_frame.png', 'forest_portal.png', 'rings.png', 'dirt.png', 'chest_lid.png', 'chest_lock.png'];
+    'hell_lava.png', 'portal_frame.png', 'forest_portal.png', 'rings.png', 'dirt.png', 'chest_lid.png', 'chest_lock.png',
+    'workbench.png','workbench_side.png','diamond_ore.png','gravel.png','bricks.png','bookshelf.png','bedrock.png','cobble.png'];
   const TRANSPARENT = new Set([5, 16, 34]), CUTOUT = new Set([7, 11, 15]);
   const NORMALS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
   const U = [[0, 0, -1], [0, 0, 1], [1, 0, 0], [1, 0, 0], [1, 0, 0], [-1, 0, 0]];
@@ -204,8 +205,11 @@ function mesherFactory() {
       if (block === B.TORCH) { builders[15].torch(x, y, z); continue; }
       if (crop(block)) {
         const h = .18 + (block - B.CROP_0) * .18;
-        builders[7].cuboid(x, y, z, .5, h / 2, .5, .16, h, .16, 0);
-        if (block - B.CROP_0 >= 2) builders[7].cuboid(x, y, z, .5, h, .5, .42, .16, .42, 0);
+        for (const [cx,cz] of [[.28,.25],[.72,.44],[.36,.74]]) {
+          const stalk = h * (.8 + .35 * cx);
+          builders[block === B.CROP_3 ? 4 : 7].cuboid(x,y,z,cx,stalk/2,cz,.08,stalk,.08,0);
+          if (block >= B.CROP_2) builders[block === B.CROP_3 ? 3 : 7].cuboid(x,y,z,cx,stalk,cz,.16,.25,.16,0);
+        }
         continue;
       }
       if (block === B.FARMLAND) {
@@ -246,6 +250,13 @@ function mesherFactory() {
         if (OCCLUDER[neighbor] && (neighbor !== B.GLASS || block === B.GLASS)) continue;
         let texture;
         switch (block) {
+          case B.WORKBENCH: texture = f === 2 ? 39 : f === 3 ? 4 : 40; break;
+          case B.DIAMOND_ORE: texture = 41; break;
+          case B.GRAVEL: texture = 42; break;
+          case B.BRICKS: texture = 43; break;
+          case B.BOOKSHELF: texture = f === 2 || f === 3 ? 4 : 44; break;
+          case B.BEDROCK: texture = 45; break;
+          case B.COBBLE: texture = 46; break;
           case B.GRASS: texture = f === 2 ? 1 : f === 3 ? 36 : 0; break;
           case B.HELL_SOIL: texture = 26; break; case B.HELL_STONE: texture = 27; break; case B.HELL_BASALT: texture = 28; break;
           case B.HELL_LOG: texture = 29; break; case B.HELL_LEAVES: texture = 30; break; case B.EMBER_CRYSTAL: texture = 31; break;

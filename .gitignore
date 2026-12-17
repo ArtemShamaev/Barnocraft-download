@@ -1,0 +1,26 @@
+/.idea/
+/.vscode/
+node_modules/
+*.log
+
+# Python mod runtime output
+__pycache__/
+*.pyc
+
+# Local deployment bundle. Keep the public game ZIP tracked.
+/Barnocraft-Render.zip
+
+/Barnocraft-Yandex*.zip
+
+# Local credentials and private configuration
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+.npmrc
+.netrc
+.ssh/

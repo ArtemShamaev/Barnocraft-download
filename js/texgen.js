@@ -58,7 +58,19 @@ function chestWood(x, y, lid) {
   if (y % 4 === 2 && (lid || y > 6)) return 0xff935126;
   return [0xffc87a31, 0xffd18a3d, 0xffbd702d][(Math.floor(x / 4) + y * 7 + (x * y % 5 === 0 ? 1 : 0)) % 3];
 }
+function gem(green) {
+  return pixels(16, 16, (x, y) => {
+    const d = Math.abs(x - 7.5) + Math.abs(y - 7);
+    if (d > 7 || y < 2) return null;
+    if (d > 6 || y === 2) return green ? 0xff16492f : 0xff16536a;
+    if (y === 4 || x === 5 && y < 8) return 0xffd9ffff;
+    return green ? (x < 8 ? 0xff54ef92 : 0xff1aab54) : (x < 8 ? 0xff59ffff : 0xff22b8d5);
+  });
+}
 const GEN = {
+  'diamond.png': () => gem(false), 'emerald.png': () => gem(true),
+  'bookshelf.png': () => pixels(16,16,(x,y) => y%7<2 ? 0xffb57a38 : x%3===0 ? 0xff352017 :
+    [0xffba4840,0xff427980,0xffce9e51,0xff505788,0xff65974b][(Math.floor(x/3)+Math.floor(y/7))%5]),
   'stonecutter.png': () => pixels(16, 16, (x, y) => {
     const stone = [0xff777d7c, 0xff858b89, 0xff686f6e, 0xff929895];
     const seam = y % 8 === 0 || (x + (y < 8 ? 0 : 4)) % 8 === 0;
@@ -234,6 +246,8 @@ function equipment(file) {
 
 const HELL_FILES = new Set(['ember_crystal.png', 'portal_frame.png', 'forest_portal.png']);
 const asmTiles = {
+  workbench: 26, workbench_side: 27, gravel: 15, bedrock: 8, bricks: 14, cobble: 13,
+  wood_pickaxe: 71, wood_axe: 72, wood_shovel: 73, thread: 93,
   grass_2: 0, grass: 1, dirt: 2, stone: 3, tree: 4, rings: 5, glass: 6, listia: 7,
   deeprock: 8, coal: 9, iron: 10, pesok: 11, tree_planks: 12, stairs: 12, water: 17,
   zombie_skin: 20, zombie_shirt: 22, zombie_pants: 23, torch: 24,
@@ -256,8 +270,8 @@ BC.Textures = {
       img.src = uri;
     })));
   },
-  setPack(pack) { if (pack !== this.pack) { this.pack = pack; icons.clear(); } },
-  packTitle: pack => pack === 1 ? 'Мягкий пиксель' : 'Barnocraft ASM',
+  setPack(pack) { if (pack !== this.pack) { this.pack = pack; sources.clear(); icons.clear(); } },
+  packTitle: pack => ['Классика WEB', 'Мягкий пиксель', 'Barnocraft ASM'][pack],
   path(file) {
     if (this.pack !== 1 || file.startsWith('hell_') || HELL_FILES.has(file) || file.startsWith('mod/')) return file;
     return this.images['soft/' + file] ? 'soft/' + file : file;
@@ -273,8 +287,22 @@ BC.Textures = {
       result = BC.Textures.pixelCanvas(rows || [['b67ac4', '51465c'], ['51465c', 'b67ac4']]);
       sources.set(name, result); return result; // mod icons may change after registration; cached per name
     }
+    if (name.startsWith('diamond_')) {
+      const ore = name === 'diamond_ore.png';
+      const src = this.source(ore ? 'iron.png' : name.replace('diamond_', 'iron_'));
+      const c = canvas(16,16), g = c.getContext('2d');
+      g.drawImage(src,0,0,16,16);
+      const img = g.getImageData(0,0,16,16), d = img.data;
+      for (let i=0; i<d.length; i+=4) {
+        if (ore ? d[i] - d[i+2] > 22 : d[i+2] > 115) {
+          d[i+2] = Math.min(255,d[i]*1.3); d[i+1] = d[i+2]*.94; d[i] *= .32;
+        }
+      }
+      g.putImageData(img,0,0); sources.set(name,c); return c;
+    }
     const tile = asmTiles[name.replace(/\.png$/, '')];
-    if (tile !== undefined && this.images['asm.png']) {
+    const original = equipmentSupports(file) || GEN[file] || this.images[name] || this.images[file];
+    if (tile !== undefined && this.images['asm.png'] && (this.pack === 2 || !original)) {
       result = canvas(16, 16);
       result.getContext('2d').drawImage(this.images['asm.png'], (tile % 16) * 16, (tile >> 4) * 16, 16, 16, 0, 0, 16, 16);
     } else if (equipmentSupports(file)) result = equipment(file).toCanvas();

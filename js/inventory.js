@@ -1,9 +1,9 @@
-/* Barnocraft WEB — survival inventory: 20 slots (10 hotbar), 2×2 crafting grid, stacks and durability. */
+/* Barnocraft WEB — survival inventory: 36 slots (9 hotbar), 2×2 and 3×3 crafting grid, stacks and durability. */
 (function () {
 'use strict';
 const BC = globalThis.BC;
 const B = BC.B;
-const SLOT_COUNT = 20, HOTBAR_SIZE = 10, CRAFT_SIZE = 4;
+const SLOT_COUNT = 36, HOTBAR_SIZE = BC.HOTBAR_SIZE, CRAFT_SIZE = 4;
 const EMPTY = Object.freeze({ item: null, count: 0, durability: 0 });
 
 const limit = id => BC.item(id).stackLimit();
@@ -35,6 +35,56 @@ function restoreSlot(s) {
 }
 BC.restoreSlot = restoreSlot;
 
+// Patterns are trimmed before matching, so they can be offset or mirrored.
+const book = BC.recipeBook = [];
+function recipe(result, count, rows, key) {
+  const pattern = rows.map(row => Array.from(row, ch => key[ch] || null));
+  book.push({ result, count, pattern, size: Math.max(rows.length, rows[0].length) });
+}
+recipe('PLANK',4,['W'],{W:'WOOD'});
+recipe('WORKBENCH',1,['PP','PP'],{P:'PLANK'});
+recipe('STICK',4,['P','P'],{P:'PLANK'});
+recipe('TORCH',4,['C','S'],{C:'COAL',S:'STICK'});
+recipe('THREAD',2,['W'],{W:'WOOL'});
+recipe('WHEAT_SEEDS',1,['W'],{W:'WHEAT'});
+recipe('BRICKS',4,['CC','CC'],{C:'COBBLE'});
+recipe('COBBLE',1,['S'],{S:'STONE'});
+recipe('STONECUTTER',1,['SS','PP'],{S:'STONE',P:'PLANK'});
+recipe('STONE_HOE',1,['PP','SS'],{P:'PLANK',S:'STICK'});
+for (const [material, M] of [['WOOD','PLANK'],['STONE','STONE'],['IRON','IRON_INGOT'],['DIAMOND','DIAMOND'],['STONE','COBBLE']]) {
+  const key = { M, S:'STICK' };
+  recipe(material+'_PICKAXE',1,['MMM',' S ',' S '],key);
+  recipe(material+'_AXE',1,['MM','MS',' S'],key);
+  recipe(material+'_SHOVEL',1,['M','S','S'],key);
+  recipe(material+'_SWORD',1,['M','M','S'],key);
+  if (material === 'WOOD') {
+    recipe('CHEST',1,['PPP','P P','PPP'],{P:'PLANK'});
+    recipe('FURNACE',1,['CCC','C C','CCC'],{C:'STONE'});
+    recipe('DOOR',3,['PP','PP','PP'],{P:'PLANK'});
+    recipe('BED',1,['WWW','PPP'],{W:'WOOL',P:'PLANK'});
+    recipe('BREAD',1,['WWW'],{W:'WHEAT'});
+    recipe('BOW',1,[' ST','S T',' ST'],{S:'STICK',T:'THREAD'});
+  }
+}
+recipe('FURNACE',1,['CCC','C C','CCC'],{C:'COBBLE'});
+recipe('ARROW',4,['G','S','W'],{G:'GRAVEL',S:'STICK',W:'WOOL'});
+recipe('BUCKET',1,['I I',' I '],{I:'IRON_INGOT'});
+recipe('STAIRS',4,['P  ','PP ','PPP'],{P:'PLANK'});
+recipe('LANTERN',1,['TGI'],{T:'TORCH',G:'GLASS',I:'IRON_INGOT'});
+
+function matchPattern(grid) {
+  const n = Math.sqrt(grid.length);
+  let left = n, right = -1, top = n, bottom = -1;
+  for (let i = 0; i < grid.length; i++) if (grid[i].item) {
+    const x = i % n, y = Math.floor(i / n);
+    left = Math.min(left,x); right = Math.max(right,x);
+    top = Math.min(top,y); bottom = Math.max(bottom,y);
+  }
+  return book.find(({pattern}) => pattern.length === bottom-top+1 && pattern[0].length === right-left+1 &&
+    [false,true].some(mirror => pattern.every((row,y) => row.every((id,x) =>
+      grid[(top+y)*n + (mirror ? right-x : left+x)].item === id))));
+}
+
 class Inventory {
   constructor() {
     this.slots = new Array(SLOT_COUNT).fill(EMPTY);
@@ -49,9 +99,10 @@ class Inventory {
   snapshot() { return { slots: this.slots.map(s => ({ ...s })), craft: this.craft.map(s => ({ ...s })) }; }
   restore(snapshot) {
     if (!snapshot) snapshot = Inventory.emptySnapshot();
-    if (!Array.isArray(snapshot.slots) || snapshot.slots.length !== SLOT_COUNT
-        || !Array.isArray(snapshot.craft) || snapshot.craft.length !== CRAFT_SIZE) throw new Error('Некорректный размер инвентаря');
+    if (!Array.isArray(snapshot.slots) || ![20, SLOT_COUNT].includes(snapshot.slots.length)
+        || !Array.isArray(snapshot.craft) || ![CRAFT_SIZE, 9].includes(snapshot.craft.length)) throw new Error('Некорректный размер инвентаря');
     const slots = snapshot.slots.map(restoreSlot), craft = snapshot.craft.map(restoreSlot);
+    while (slots.length < SLOT_COUNT) slots.push(EMPTY);
     this.slots = slots; this.craft = craft;
   }
   static emptySnapshot() { return { slots: new Array(SLOT_COUNT).fill(EMPTY), craft: new Array(CRAFT_SIZE).fill(EMPTY) }; }
@@ -61,7 +112,7 @@ class Inventory {
   itemAt(i) { return i >= 0 && i < SLOT_COUNT ? this.slots[i].item : null; }
   hotbarItemAt(i) { return i >= 0 && i < HOTBAR_SIZE ? this.slots[i].item : null; }
   durabilityAt(i) { const s = this.slotAtIndex(i); return s ? s.durability : 0; }
-  craftSlotAt(i) { return i >= 0 && i < CRAFT_SIZE ? this.craft[i] : null; }
+  craftSlotAt(i) { return i >= 0 && i < this.craft.length ? this.craft[i] : null; }
   consumeAt(i, expected) {
     if (i < 0 || i >= SLOT_COUNT) return false;
     const s = this.slots[i];
@@ -159,6 +210,42 @@ class Inventory {
   has(type) { return this.count(type) > 0; }
 
   // ------------------------------------------------------------ crafting
+  // Move ingredients through a scratch inventory. Failed transfers leave both grids intact.
+  returnGrid() {
+    const trial = new Inventory();
+    trial.slots = this.slots.slice();
+    for (const s of this.craft) if (s.item && trial.addStack(s.item, s.count, s.durability)) return false;
+    this.slots = trial.slots; this.craft.fill(EMPTY);
+    return true;
+  }
+  resizeGrid(size, world, player) {
+    if (this.craft.length === size * size) return;
+    if (!this.returnGrid()) {
+      const {x,y,z} = player.position;
+      for (const s of this.craft) if (s.item) {
+        const left = this.addStack(s.item, s.count, s.durability);
+        if (left) world.drop(s.item, left, x,y,z,s.durability);
+      }
+    }
+    this.craft = new Array(size * size).fill(EMPTY);
+  }
+  fillRecipe(index) {
+    const r = book[index], n = Math.sqrt(this.craft.length);
+    if (!r || r.size > n) return 'Нужен верстак';
+    const trial = new Inventory();
+    trial.restore(this.snapshot());
+    if (!trial.returnGrid()) return 'Освободите место в инвентаре';
+    const need = new Map();
+    for (const id of r.pattern.flat()) if (id) need.set(id, (need.get(id) || 0) + 1);
+    const label = BC.item(r.result).title;
+    if ([...need].some(([id,count]) => trial.count(id) < count))
+      return label + ' — ' + [...need].map(([id,count]) => BC.item(id).title + ' × ' + count).join(', ');
+    r.pattern.forEach((row,y) => row.forEach((id,x) => {
+      if (id) { trial.take(id,1); trial.craft[y*n+x] = makeSlot(id,1); }
+    }));
+    this.slots = trial.slots; this.craft = trial.craft;
+    return label + ' · нажмите на результат';
+  }
   matchingModRecipe() {
     for (const recipe of BC.Items.craftRecipes()) {
       const present = new Map(); let occupied = 0;
@@ -171,7 +258,9 @@ class Inventory {
     return null;
   }
   craftPreview() {
-    const recipe = this.matchingModRecipe(); if (recipe) return recipe.result;
+    const recipe = this.matchingModRecipe() || matchPattern(this.craft);
+    if (recipe) return recipe.result;
+    if (this.craft.length === 9) return null;
     const c = this.craft, n = id => c.filter(s => s.item === id).length, any = id => c.some(s => s.item === id);
     const occupied = c.filter(s => s.item).length;
     if (occupied === 4 && n('PLANK') === 3 && any('STICK')) return 'CHEST';
@@ -190,7 +279,6 @@ class Inventory {
     if (occupied === 1 && any('STICK')) return 'SHARP_STICK';
     if (occupied === 2 && any('COAL') && any('STICK')) return 'TORCH';
     if (occupied === 1 && any('WOOD')) return 'PLANK';
-    if (occupied === 4 && n('PLANK') === 4) return 'DOOR';
     if (occupied === 3 && n('PLANK') === 3) return 'STAIRS';
     if (occupied === 4 && n('STONE') === 4) return 'FURNACE';
     if (occupied === 2 && any('STICK')) {
@@ -208,7 +296,8 @@ class Inventory {
   craftPreviewCount() {
     const result = this.craftPreview(); if (!result) return 0;
     const recipe = this.matchingModRecipe();
-    return recipe ? recipe.count : (result === 'PLANK' || result === 'ARROW') ? 4 : result === 'STICK' ? 16 : 1;
+    const match = recipe || matchPattern(this.craft);
+    return match ? match.count : (result === 'PLANK' || result === 'ARROW') ? 4 : result === 'STICK' ? 16 : 1;
   }
   craftFromGrid() {
     const result = this.craftPreview(); if (!result) return false;
@@ -217,15 +306,15 @@ class Inventory {
     if (!this.canAdd(result, outputCount)) return false;
     const useFrom = (id, amount) => {
       let remaining = amount;
-      for (let i = 0; i < CRAFT_SIZE && remaining > 0; i++) {
+      for (let i = 0; i < this.craft.length && remaining > 0; i++) {
         const s = this.craft[i]; if (s.item !== id) continue;
         const used = Math.min(remaining, s.count);
         this.craft[i] = s.count === used ? EMPTY : { ...s, count: s.count - used }; remaining -= used;
       }
     };
     if (recipe) for (const [id, count] of recipe.ingredients) useFrom(id, count);
-    else if (result === 'STICK') useFrom('PLANK', 2);
-    else for (let i = 0; i < CRAFT_SIZE; i++) { const s = this.craft[i]; if (s.item) this.craft[i] = s.count === 1 ? EMPTY : { ...s, count: s.count - 1 }; }
+    else if (result === 'STICK' && !matchPattern(this.craft)) useFrom('PLANK', 2);
+    else for (let i = 0; i < this.craft.length; i++) { const s = this.craft[i]; if (s.item) this.craft[i] = s.count === 1 ? EMPTY : { ...s, count: s.count - 1 }; }
     this.add(result, outputCount);
     return true;
   }
@@ -234,7 +323,7 @@ class Inventory {
   refSlot(ref) {
     const m = /^(slot|hotbar|craft):(\d+)$/.exec(ref || ''); if (!m) return null;
     const i = +m[2];
-    if (m[1] === 'craft') return i < CRAFT_SIZE ? this.craft[i] : null;
+    if (m[1] === 'craft') return i < this.craft.length ? this.craft[i] : null;
     return i < (m[1] === 'hotbar' ? HOTBAR_SIZE : SLOT_COUNT) ? this.slots[i] : null;
   }
   setRef(ref, value) {

@@ -44,10 +44,10 @@ const dimensionKey = (slot, dimension) => slotKey(slot) + '-' + dimension.toLowe
 function validatePose(p) {
   const finite = [p.x, p.y, p.z, p.yaw, p.pitch].every(Number.isFinite);
   if (!finite || p.x < 0 || p.x >= BC.WIDTH || p.z < 0 || p.z >= BC.DEPTH || p.y < -100 || p.y > BC.HEIGHT + 100
-      || Math.abs(p.pitch) > Math.PI / 2 || !Number.isInteger(p.selected) || p.selected < 0 || p.selected >= BC.HOTBAR_SIZE
+      || Math.abs(p.pitch) > Math.PI / 2 || !Number.isInteger(p.selected) || p.selected < 0 || p.selected >= 10
       || !(p.health >= 0 && p.health <= 20) || !(p.hunger >= 0 && p.hunger <= 20)) throw new Error('Некорректная позиция игрока');
   return {
-    x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, selected: p.selected, health: p.health | 0, hunger: p.hunger | 0,
+    x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, selected: p.selected % BC.HOTBAR_SIZE, health: p.health | 0, hunger: p.hunger | 0,
     respawnX: Number.isFinite(p.respawnX) ? p.respawnX : -1, respawnY: Number.isFinite(p.respawnY) ? p.respawnY : -1,
     respawnZ: Number.isFinite(p.respawnZ) ? p.respawnZ : -1, creative: !!p.creative
   };
@@ -146,7 +146,7 @@ class GameOptions {
       if (Number.isFinite(p.distance)) this.distance = BC.clamp(Math.round(p.distance), 2, 6);
       if (Number.isFinite(p.fov)) this.fov = BC.clamp(Math.round(p.fov), 60, 100);
       if (Number.isFinite(p.sensitivity)) this.sensitivity = BC.clamp(p.sensitivity, .5, 2);
-      if (p.texturePack === 0 || p.texturePack === 1) this.texturePack = p.texturePack;
+      if (p.texturePack === 0 || p.texturePack === 1 || p.texturePack === 2) this.texturePack = p.texturePack;
     } catch (e) { /* defaults */ }
   }
   save() {

@@ -5,16 +5,17 @@ const BC = globalThis.BC;
 const THREE = globalThis.THREE;
 const B = BC.B, Player = BC.Player, Inventory = BC.Inventory, World = BC.World;
 const HALF_PI = Math.PI / 2;
-const DRAG_SCREENS = new Set(['INVENTORY', 'STONECUTTER', 'FURNACE', 'CHEST']);
+const DRAG_SCREENS = new Set(['INVENTORY', 'WORKBENCH', 'TRADE', 'STONECUTTER', 'FURNACE', 'CHEST']);
 const CONTAINERS = new Set(['STONECUTTER', 'FURNACE', 'CHEST']);
 
 const goals = [
   ['Добудьте бревно', ['WOOD', 'PLANK']],
   ['Сделайте доски из бревна', ['PLANK']],
-  ['Соберите четыре камня', ['STONE'], 4],
-  ['Сделайте печь из четырёх камней', ['FURNACE']],
+  ['Сделайте верстак из четырёх досок', ['WORKBENCH','WOOD_PICKAXE','STONE_PICKAXE']],
+  ['Сделайте каменную кирку на верстаке', ['STONE_PICKAXE','IRON_PICKAXE','DIAMOND_PICKAXE']],
   ['Выплавьте железо в печи', ['IRON_INGOT', 'IRON_PICKAXE']],
   ['Сделайте железную кирку', ['IRON_PICKAXE']],
+  ['Добудьте алмаз железной киркой', ['DIAMOND','DIAMOND_PICKAXE']],
   ['Найдите портал в Адский лес', []]
 ];
 
@@ -58,6 +59,7 @@ class Game {
     if (this.mobile && !this.options.saved) this.options.distance = 2;
     this.renderer.setClearColor(new THREE.Color(135 / 255, 206 / 255, 235 / 255));
     this.scene = new THREE.Scene();
+    this.hand = new BC.HeldItem();
     this.camera = new THREE.PerspectiveCamera(this.options.fov, 1, .05, 500);
     this.camera.rotation.order = 'YXZ';
     this.atmosphere = new BC.Atmosphere(); this.scene.add(this.atmosphere.mesh);
@@ -72,7 +74,7 @@ class Game {
     await this.show('MAIN');
     this.last = performance.now();
     requestAnimationFrame(t => this.frame(t));
-    this.startBackgroundClock();
+    if (!BC.yandex) this.startBackgroundClock();
   }
   /** Hidden tabs get no animation frames; a hosting player must keep simulating for the guests. */
   startBackgroundClock() {
@@ -82,7 +84,8 @@ class Game {
         const now = performance.now();
         if (!document.hidden || !this.multiplayer || !this.multiplayer.hosting || now - this.last < 45) return;
         const tpf = Math.min(.25, (now - this.last) / 1000); this.last = now;
-        try { this.update(tpf); } catch (e) { console.error(e); }
+        if (BC.yandex?.paused) return;
+    try { this.update(tpf); } catch (e) { console.error(e); }
       };
     } catch (e) { /* no workers: the host simply pauses while hidden */ }
   }
@@ -106,11 +109,15 @@ class Game {
     canvas.addEventListener('wheel', e => { e.preventDefault(); this.wheel(e.deltaY); }, { passive: false });
     window.addEventListener('mousemove', e => {
       this.cursor = { x: e.clientX, y: e.clientY };
-      if (this.active && !this.mapInteraction && document.pointerLockElement === this.ui) {
+      if (this.active && !this.mapInteraction && (document.pointerLockElement === this.ui || (this.dragLook && e.buttons))) {
         const k = 2 / 1024 * this.options.sensitivity;
         this.yaw -= e.movementX * k; this.pitch -= e.movementY * k;
         this.pitch = BC.clamp(this.pitch, -HALF_PI + .01, HALF_PI - .01);
       }
+    });
+    document.addEventListener('pointerlockerror', () => {
+      this.wantedLock = false;
+      if (this.active) this.dragLook = true;
     });
     document.addEventListener('pointerlockchange', () => {
       if (document.pointerLockElement) return;
@@ -142,11 +149,12 @@ class Game {
     });
   }
   /** Looking around works with a locked mouse or, on touch screens, without any lock. */
-  pointerReady() { return (this.touch && this.touch.enabled) || document.pointerLockElement === this.ui; }
+  pointerReady() { return this.dragLook || (this.touch && this.touch.enabled) || document.pointerLockElement === this.ui; }
   lockPointer() {
-    if (document.pointerLockElement === this.ui || (this.touch && this.touch.enabled)) return;
+    if (this.pointerReady()) return;
     this.wantedLock = true;
-    try { const r = this.ui.requestPointerLock(); if (r && r.catch) r.catch(() => { this.wantedLock = false; }); } catch (e) { this.wantedLock = false; }
+    const fallback = () => { this.wantedLock = false; if (this.active) this.dragLook = true; };
+    try { this.ui.requestPointerLock()?.catch(fallback); } catch { fallback(); }
   }
   unlockPointer() { this.wantedLock = false; if (document.pointerLockElement) document.exitPointerLock(); }
   keyDown(e) {
@@ -196,7 +204,21 @@ class Game {
     else if (code === 'KeyS') this.movement[1] = !this.mapInteraction;
     else if (code === 'KeyA') this.movement[2] = !this.mapInteraction;
     else if (code === 'KeyD') this.movement[3] = !this.mapInteraction;
-    else if (/^Digit[0-9]$/.test(code)) { const d = +code[5]; this.select(d === 0 ? 9 : d - 1); }
+    else if (/^Digit[1-9]$/.test(code)) this.select(+code[5] - 1);
+    else if (code === 'KeyQ' && !e.repeat && !this.isGuest()) {
+      const slot = this.inventory.slotAtIndex(this.selected);
+      if (!slot.item) return;
+      const count = e.ctrlKey ? slot.count : 1, p = this.player.position;
+      let x=Math.floor(p.x), z=Math.floor(p.z), y=Math.floor(p.y);
+      for (let d=.5; d<=2.5; d+=.5) {
+        const a=Math.floor(p.x-Math.sin(this.yaw)*d), b=Math.floor(p.z-Math.cos(this.yaw)*d);
+        if (!this.world.inside(a,y,b) || BC.SOLID[this.world.get(a,y,b)]) break;
+        x=a; z=b;
+      }
+      while (y>0 && !BC.SOLID[this.world.get(x,y-1,z)]) y--;
+      this.world.drop(slot.item,count,x,y,z,slot.durability);
+      this.inventory.removeAt(this.selected,count);
+    }
   }
   keyUp(e) {
     const code = e.code;
@@ -218,7 +240,7 @@ class Game {
     if (e.code === 'Escape' || e.code === 'F3') { this.commandOpen = false; this.commandBuffer = ''; this.hud.command = ''; return; }
     if (e.code === 'Tab') {
       const prefix = this.commandBuffer.replace(/^\//, '').toLowerCase();
-      const names = ['fill', 'gamemode', 'gamerule keepInventory', 'give', 'keepInventory', 'kill', 'setblock', 'spawn', 'summon', 'time set', 'tp'];
+      const names = ['fill', 'gamemode', 'gamerule keepInventory', 'give', 'keepInventory', 'kill', 'locate village', 'setblock', 'spawn', 'summon', 'time set', 'tp'];
       const matches = names.filter(name => name.toLowerCase().startsWith(prefix));
       if (matches.length === 1) this.commandBuffer = matches[0] + ' ';
       else this.hud.notify(matches.join('  '));
@@ -265,6 +287,7 @@ class Game {
   }
   mouse(button, pressed, e) {
     if (button !== 0 && button !== 2) return;
+    if (this.active && this.dragLook && e.altKey && pressed) return;
     const name = button === 0 ? 'break' : 'place';
     const x = e.clientX, y = e.clientY;
     if (!this.active) {
@@ -290,7 +313,7 @@ class Game {
       if (cell) { this.world.mods.event('ui.click', { ...cell, button: name === 'break' ? 'left' : 'right' }); this.resetBreakProgress(); this.breakHeld = false; }
       return;
     }
-    if (document.pointerLockElement !== this.ui) { this.lockPointer(); this.breakHeld = false; return; }
+    if (!this.pointerReady()) { this.lockPointer(); this.breakHeld = false; return; }
     if (name === 'place') this.useHeld(true);
     else this.action(name);
   }
@@ -318,8 +341,17 @@ class Game {
     this.action('place');
   }
   action(name) {
+    this.hand.swing = .3;
     if (this.isGuest() && this.multiplayer.busy()) return;
     const held = this.inventory.hotbarItemAt(this.selected), food = held && BC.item(held).foodValue() > 0;
+    if (name === 'place') {
+      const resident = BC.Villages.target(this.world,this.eye(),this.direction());
+      if (resident) { this.trader=resident; this.show('TRADE'); return; }
+      const hit = this.target();
+      if (hit && this.world.get(hit.x,hit.y,hit.z) === B.WORKBENCH) {
+        this.container = hit; this.show('WORKBENCH'); return;
+      }
+    }
     if (this.isGuest() && name === 'place' && !food) { this.requestNetwork({ kind: 'use' }); return; }
     if (this.isGuest() && name === 'break') { this.requestNetwork({ kind: 'attack' }); return; }
     if (name === 'place' && (held === 'BUCKET' || held === 'WATER_BUCKET')) { this.world.useBucket(this.inventory, this.selected, this.eye(), this.direction()); return; }
@@ -349,7 +381,9 @@ class Game {
     if (CONTAINERS.has(BC.BLOCK_NAMES[block])) {
       this.container = { x: hit.x, y: hit.y, z: hit.z };
       if (block === B.CHEST && !world.openChest(hit.x, hit.y, hit.z)) { this.hud.notify('Этот сундук уже открывали'); return; }
-      BC.sound('open'); this.show(BC.BLOCK_NAMES[block]); return;
+      BC.sound('open'); this.show(BC.BLOCK_NAMES[block]);
+      if (block === B.CHEST) BC.yandex?.interstitial();
+      return;
     }
     if (BC.Block.bed(block)) { this.player.setRespawnPoint(world.bedSpawn(hit.x, hit.y, hit.z)); this.hud.notify(world.sleepAt(hit.x, hit.y, hit.z)); return; }
     if (held === 'STONE_HOE' && block === B.GRASS) { if (world.till(hit.x, hit.y, hit.z)) inv.damageToolAt(this.selected); return; }
@@ -380,6 +414,10 @@ class Game {
     if (BC.Block.immutable(block) || block === B.AIR || (!BC.SOLID[block] && block !== B.TORCH && block !== B.LANTERN && !BC.Block.crop(block))) { this.resetBreakProgress(); return; }
     if (this.breakX !== x || this.breakY !== y || this.breakZ !== z) { this.breakX = x; this.breakY = y; this.breakZ = z; this.breakProgress = 0; }
     const tool = this.inventory.hotbarItemAt(this.selected), need = BC.Block.breakTime(block, tool);
+    if (!this.player.creative && !BC.canMine(block,tool)) {
+      this.hud.notify(block === B.IRON_ORE ? 'Нужна каменная кирка или лучше' : 'Нужна железная кирка или лучше');
+      this.breakHeld=false; this.resetBreakProgress(); return;
+    }
     if (this.isGuest()) {
       if (this.multiplayer.busy()) return;
       this.breakProgress += tpf;
@@ -409,7 +447,13 @@ class Game {
 
   // ------------------------------------------------------------ screens
   async show(next) {
+    if (this.screen !== next) {
+      this.bookPage = 0;
+      if (this.screen === 'WORKBENCH' && this.world) this.inventory.resizeGrid(2,this.world,this.player);
+      if (next === 'WORKBENCH') this.inventory.resizeGrid(3,this.world,this.player);
+    }
     this.screen = next; this.active = next === 'GAME';
+    BC.yandex?.playing(this.active);
     this.releaseMovement();
     if (!this.active) { this.mapInteraction = false; this.unlockPointer(); }
     else if (!this.mapInteraction) this.lockPointer();
@@ -422,7 +466,20 @@ class Game {
     const m = this.menu;
     if (this.active) { m.hide(); return; }
     switch (next) {
+      case 'DEATH':
+        m.show('Вы погибли', this.world.keepInventory ? 'Вещи сохранены' : 'Вещи в сундуке на месте гибели',
+          [{id:'resume',label:'Возродиться'}]); return;
+      case 'CASE':
+        m.show('Спец. кейс', '3 слитка железа, 4 хлеба и 8 факелов',
+          [{id:'watch',label:'Смотреть рекламу за кейс'}, {id:'back',label:'Назад'}],
+          'Откройте кейс в меню паузы после просмотра видео'); return;
       case 'MAIN':
+        if (BC.yandex) {
+          m.show('Barnocraft','WEB Edition',[
+            {id:'worlds',label:'Миры'}, {id:'case',label:'Получить спец. кейс'},
+            {id:'settings',label:'Настройки'}],this.message || (BC.yandex.cases ? 'Кейсы в меню паузы × ' + BC.yandex.cases : ''));
+          m.backdrop = .55; return;
+        }
         m.show('Barnocraft', 'WEB Edition', [{ id: 'worlds', label: 'Миры' }, { id: 'multiplayer', label: 'Мультиплеер' }, { id: 'mods', label: 'Моды' },
           { id: 'settings', label: 'Настройки' }, { id: 'quit', label: 'Выход' }], this.message);
         m.backdrop = .55; return;
@@ -444,7 +501,7 @@ class Game {
           { id: 'distance', label: 'Прорисовка', value: o.distance + ' чанка', fraction: (o.distance - 2) / 4 },
           { id: 'sensitivity', label: 'Чувствительность', value: o.sensitivity.toFixed(2), fraction: (o.sensitivity - .5) / 1.5 },
           { id: 'fov', label: 'Угол обзора', value: o.fov + '°', fraction: (o.fov - 65) / 30 },
-          { id: 'textures', label: 'Текстуры', value: BC.Textures.packTitle(o.texturePack), fraction: o.texturePack }
+          { id: 'textures', label: 'Текстуры', value: BC.Textures.packTitle(o.texturePack), fraction: o.texturePack / 2 }
         ], [{ id: 'back', label: 'Назад' }], this.message);
         return;
       }
@@ -453,16 +510,28 @@ class Game {
         const title = hell ? 'Адский лес' : this.isGuest() ? 'Сетевая игра' : this.worldName || 'Мир ' + this.slot;
         const subtitle = !this.multiplayer ? 'Пауза • изменения сохраняются' : this.isGuest() ? 'Мир хранится у хозяина' : this.serverAddresses;
         const buttons = [{ id: 'resume', label: 'Продолжить' }, { id: 'settings', label: 'Настройки' }];
-        if (!this.isGuest()) {
+        if (BC.yandex) {
+          buttons.push({id:'case',label:'Получить спец. кейс'});
+          if (BC.yandex.cases) buttons.push({id:'claim',label:'Открыть спец. кейс × '+BC.yandex.cases});
+          buttons.push({id:'save',label:'Сохранить'});
+        } else if (!this.isGuest()) {
           buttons.push(this.multiplayer ? { id: 'close_network', label: 'Закрыть сеть' } : { id: 'open_network', label: 'Открыть для сети' });
           buttons.push({ id: 'save', label: 'Сохранить' });
         }
         buttons.push({ id: 'main', label: 'В главное меню' });
-        buttons.push({ id: 'quit', label: this.isGuest() ? 'Отключиться и выйти' : 'Сохранить и выйти' });
+        if (!BC.yandex) buttons.push({ id: 'quit', label: this.isGuest() ? 'Отключиться и выйти' : 'Сохранить и выйти' });
         m.show(title, subtitle, buttons, this.message); return;
       }
+      case 'TRADE': {
+        const job=BC.jobs[this.trader.job];
+        const offers = job.deals.map(([pay,cost,item,count],i)=>({id:'deal:'+i,
+          label: BC.item(pay).title+' × '+cost+' → '+BC.item(item).title+' × '+count}));
+        m.show(job.title,'Изумруды: '+this.inventory.count('EMERALD'),[...offers,{id:'back',label:'Закрыть'}],this.message);
+        return;
+      }
+      case 'WORKBENCH':
       case 'INVENTORY':
-        if (this.player.creative) m.showCreative(this.inventory, this.creativePage, this.selected); else m.showInventory(this.inventory, this.message);
+        if (next==='INVENTORY' && this.player.creative) m.showCreative(this.inventory, this.creativePage, this.selected); else m.showInventory(this.inventory, this.message, this.bookPage);
         return;
       case 'STONECUTTER': { const s = this.world.stonecutterAt(this.container.x, this.container.y, this.container.z); if (!s) { this.show('GAME'); return; } m.showStonecutter(this.inventory, s, this.message); return; }
       case 'FURNACE': {
@@ -478,6 +547,17 @@ class Game {
   refresh() { if (!this.active) this.show(this.screen); }
   relayAddress() { return this.networkAddress + ':' + this.networkPort; }
   async menuAction(id, fraction) {
+    if (BC.yandex?.paused) return;
+    if (BC.yandex) {
+      if (id === 'case') return this.show('CASE');
+      if (id === 'watch' && this.screen === 'CASE') return BC.yandex.reward();
+      if (id === 'claim' && this.screen === 'PAUSE') {
+        this.message = BC.yandex.claim(this.inventory);
+        await this.show('PAUSE');
+        await this.saveNow();
+        return;
+      }
+    }
     if (id) BC.sound(id === 'craft_result' ? 'ui_craft' : 'click', .35);
     if (!id || this.screen === 'LOADING') return;
     this.message = '';
@@ -523,6 +603,15 @@ class Game {
     if (id === 'mod_add_file') { this.fileInput.click(); return; }
     if (id.startsWith('hotbar:')) id = 'slot:' + id.substring(7);
     const c = this.container, world = this.world, inv = this.inventory;
+    if (id.startsWith('deal:') && this.screen==='TRADE') {
+      this.message = BC.trade(inv,BC.jobs[this.trader.job].deals[+id.slice(5)]);
+      this.show('TRADE'); return;
+    }
+    if (id.startsWith('book')) {
+      if (id==='book_prev' || id==='book_next') this.bookPage += id==='book_prev' ? -1 : 1;
+      else this.message = inv.fillRecipe(+id.slice(5));
+      this.endDrag(this.screen); return;
+    }
     if (id.startsWith('chest:')) {
       if (this.inventoryDrag && this.inventoryDrag.startsWith('slot:')) {
         world.moveChestItem(c.x, c.y, c.z, +id.substring(6), inv, +this.inventoryDrag.substring(5), false, this.inventoryDragOne);
@@ -538,7 +627,7 @@ class Game {
     if (id === 'craft_result') {
       const result = inv.craftPreview();
       this.message = !result ? 'Рецепт не найден' : inv.craftFromGrid() ? 'Создано: ' + BC.item(result).title : 'Нет места в инвентаре';
-      this.inventoryDrag = null; this.show('INVENTORY'); return;
+      this.endDrag(this.screen); return;
     }
     if (id.startsWith('recipe:')) {
       const recipe = id.substring(7);
@@ -626,7 +715,7 @@ class Game {
     if (id === 'distance') o.distance = has ? Math.round(2 + f * 4) : o.distance === 6 ? 2 : o.distance + 1;
     if (id === 'sensitivity') o.sensitivity = has ? Math.round((.5 + f * 1.5) / .25) * .25 : o.sensitivity >= 2 ? .5 : o.sensitivity + .25;
     if (id === 'fov') o.fov = has ? 65 + Math.round(f * 3) * 10 : o.fov >= 95 ? 65 : o.fov + 10;
-    if (id === 'textures') { o.texturePack = o.texturePack === 0 ? 1 : 0; BC.Textures.setPack(o.texturePack); BC.Render.rebuildAtlas(); }
+    if (id === 'textures') { o.texturePack = (o.texturePack + 1) % 3; BC.Textures.setPack(o.texturePack); BC.Render.rebuildAtlas(); }
     if (!o.save()) this.message = 'Не удалось сохранить настройки';
     this.resize(); this.show('SETTINGS');
   }
@@ -637,6 +726,8 @@ class Game {
       this.inventoryDragOne = false;
     }
     switch (this.screen) {
+      case 'CASE': this.show(this.world ? 'PAUSE' : 'MAIN'); return;
+      case 'DEATH': this.show('GAME'); return;
       case 'GAME': this.show('PAUSE'); this.saveNow(); return;
       case 'PAUSE': this.show('GAME'); return;
       case 'MULTIPLAYER': this.cancelConnection(); this.show('MAIN'); return;
@@ -650,7 +741,7 @@ class Game {
         else this.world.closeChest(c.x, c.y, c.z);
         this.inventoryDrag = null; this.show('GAME'); return;
       }
-      case 'INVENTORY': case 'STONECUTTER': case 'FURNACE': this.inventoryDrag = null; this.show('GAME'); return;
+      case 'INVENTORY': case 'WORKBENCH': case 'TRADE': case 'STONECUTTER': case 'FURNACE': this.inventoryDrag = null; this.show('GAME'); return;
       default: return;
     }
   }
@@ -674,7 +765,12 @@ class Game {
       if (await this.saves.exists(target)) saved = await this.saves.load(target);
       else {
         const world = new World(); const spawn = new Player(); spawn.respawn(world);
-        const pose = { x: spawn.position.x, y: spawn.position.y, z: spawn.position.z, yaw: 0, pitch: 0, selected: 1, health: 20, hunger: 20, respawnX: -1, respawnY: -1, respawnZ: -1, creative: false };
+        const site = world.villages[0];
+        if (site) {
+          spawn.position = {x:site.x+.5, y:site.y+1.001, z:site.z+13.5};
+          world.setDayTime(.40);
+        }
+        const pose = { x: spawn.position.x, y: spawn.position.y, z: spawn.position.z, yaw: 0, pitch: 0, selected: 0, health: 20, hunger: 20, respawnX: -1, respawnY: -1, respawnZ: -1, creative: false };
         const name = requestedName || 'Мир ' + target;
         await this.saves.save(target, world.snapshot(), pose, Inventory.emptySnapshot(), name);
         saved = { world, pose, inventory: Inventory.emptySnapshot(), name };
@@ -689,6 +785,7 @@ class Game {
   enterWorld(saved, slot) {
     this.world = saved.world; this.dimensionWorlds.set(this.world.dimension, this.world); this.slot = slot; this.worldName = saved.name;
     this.inventory.restore(saved.inventory);
+    this.inventory.resizeGrid(2,this.world,{position:saved.pose});
     const p = saved.pose, player = this.player;
     Object.assign(player.position, { x: p.x, y: p.y, z: p.z }); player.velocityY = 0; player.grounded = false;
     player.setCreative(p.creative); this.inventory.setCreative(p.creative);
@@ -698,7 +795,7 @@ class Game {
     this.yaw = p.yaw; this.pitch = p.pitch; this.select(p.selected);
     if (player.collides(this.world)) player.respawn(this.world);
     this.attachView();
-    this.pythonMods = new BC.PythonModApi(this.world, player, this.inventory);
+    this.pythonMods = BC.PythonModApi && new BC.PythonModApi(this.world, player, this.inventory);
     this.prefetchDimension(BC.otherDimension(this.world.dimension));
   }
   attachView() {
@@ -793,7 +890,7 @@ class Game {
     const bed = this.dimensionBeds.get(destination.dimension) || { x: -1, y: -1, z: -1 }; p.restoreRespawnPoint(bed.x, bed.y, bed.z);
     this.portalCooldown = 3; this.resetBreakProgress(); this.inventoryDrag = null; this.commandOpen = false; this.hud.command = '';
     this.attachView();
-    if (!this.isGuest()) this.pythonMods = new BC.PythonModApi(this.world, p, this.inventory);
+    if (!this.isGuest()) this.pythonMods = BC.PythonModApi && new BC.PythonModApi(this.world, p, this.inventory);
     this.loadingSlot = 0; this.show('LOADING'); this.hud.notify(BC.DIMENSIONS[destination.dimension]);
   }
 
@@ -926,8 +1023,10 @@ class Game {
   frame(now) {
     requestAnimationFrame(t => this.frame(t));
     const tpf = Math.min(.25, Math.max(0, (now - this.last) / 1000)); this.last = now;
+    if (BC.yandex?.paused) return;
     try { this.update(tpf); } catch (e) { console.error(e); this.hud.notify('Ошибка: ' + e.message); }
     this.renderer.render(this.scene, this.camera);
+    if (this.active) this.hand.draw(this,now,tpf);
     this.drawUi();
   }
   update(tpf) {
@@ -960,6 +1059,7 @@ class Game {
       const w = this.world;
       w.updateSand(tpf, player); w.updateWater(tpf); w.updateCrops(tpf);
       w.mods.tick(tpf, player);
+      if (!this.multiplayer) BC.Villages.update(w,player.position,tpf);
       w.updateSheep(tpf);
       this.ambientDelay = (this.ambientDelay || 0) - tpf;
       if (this.ambientDelay <= 0) {
@@ -988,7 +1088,10 @@ class Game {
       player.respawn(this.world); player.restoreHunger(Player.MAX_HUNGER);
       // Fixed: the death message is shown in game (the Java edition only stored it for menus).
       this.hud.notify(this.world.keepInventory ? 'Вы погибли. Инвентарь сохранён' : 'Вы погибли. Вещи остались в сундуке на месте гибели');
-      if (!this.active && this.screen !== 'LOADING') this.show('GAME');
+      if (BC.yandex) {
+        this.show('DEATH');
+        BC.yandex.interstitial();
+      } else if (!this.active && this.screen !== 'LOADING') this.show('GAME');
     }
     if (this.world && this.world.mods.notice) { this.hud.notify(this.world.mods.notice); this.world.mods.notice = ''; }
     this.updateGoal();
@@ -1037,6 +1140,10 @@ class Game {
     if (!menuScene) this.updateCamera();
     this.updateHighlight();
     this.hud.hint = this.bowStart != null ? 'Натяжение ' + Math.min(100, Math.floor((performance.now() - this.bowStart) / 9)) + '%' : this.active && !this.mapInteraction && !this.pointerReady() ? 'Нажмите, чтобы продолжить' : '';
+    if (this.active && this.world && !this.hud.hint && !this.commandOpen) {
+      const target = BC.Villages.target(this.world, this.eye(), this.direction());
+      if (target) this.hud.hint = BC.jobs[target.job].title + ' · ' + (this.touch.enabled ? 'ИСП' : 'ПКМ') + ' — обмен';
+    }
     if (!this.active) this.menu.hover(this.cursor.x, this.cursor.y);
   }
   updateGoal() {
@@ -1137,6 +1244,7 @@ window.addEventListener('load', async () => {
     const game = new Game(); BC.game = game;
     await game.init();
     status.remove();
+    BC.yandex?.ready();
   } catch (e) {
     console.error(e);
     status.textContent = 'Barnocraft WEB не запустился: ' + e.message;

@@ -45,7 +45,7 @@ class Menu {
     this.clear(); this.card(500, 600, 228);
     this.text(title, 32, 0, 180); this.text(subtitle, 16, 0, 146, C.SUB);
     let y = 86;
-    for (const b of buttons) { this.hit(b.id, -200, y, 400, 44, C.NORMAL); this.text(b.label, 20, 0, y + 9); y -= 54; }
+    for (const b of buttons) { this.hit(b.id, -200, y, 400, 44, C.NORMAL); this.text(b.label, b.label.length > 25 ? 16 : 20, 0, y + 9); y -= 54; }
     this.wrapped(message, 15, -246, 46);
   }
   showLoading(title) {
@@ -137,7 +137,7 @@ class Menu {
       this.hits.push({ id: s.id, x: -200, y: y - 18, w: 400, h: 42, slider: true });
       y -= 64;
     }
-    for (const b of buttons) { this.hit(b.id, -200, y, 400, 44, C.NORMAL); this.text(b.label, 20, 0, y + 9); y -= 54; }
+    for (const b of buttons) { this.hit(b.id, -200, y, 400, 44, C.NORMAL); this.text(b.label, b.label.length > 25 ? 16 : 20, 0, y + 9); y -= 54; }
     this.wrapped(message, 13, -262, 50);
   }
   showCreateWorld(name, message) {
@@ -176,9 +176,9 @@ class Menu {
     }
   }
   playerStorage(inv, top, step) {
-    const startX = -((4 * step) + 40) / 2;
-    for (let i = 10; i < BC.Inventory.SLOT_COUNT; i++) {
-      const local = i - 10; this.panelSlot('slot:' + i, inv.slotAtIndex(i), startX + (local % 5) * step, top - ((local / 5) | 0) * step, 40);
+    for (let i = 9; i < BC.Inventory.SLOT_COUNT; i++) {
+      const local = i - 9;
+      this.panelSlot('slot:' + i, inv.slotAtIndex(i), -4*step-20 + local%9*step, top - Math.floor(local/9)*step, 40);
     }
   }
   hotbar(inv, y, step) {
@@ -196,24 +196,36 @@ class Menu {
     this.text('Страница ' + (page + 1) + ' / ' + pages, 15, 0, -86);
     const held = inv.hotbarItemAt(selected);
     this.text('Слот ' + (selected + 1) + ' · ' + (held ? BC.item(held).title : 'Пусто'), 15, 0, -135);
-    this.rect(46, 46, rgba(.9, .75, .35), -238 + selected * 48, -208);
+    this.rect(46, 46, rgba(.9, .75, .35), -215 + selected * 48, -208);
     this.hotbar(inv, -205, 48);
     this.text('Пробел — вверх · Shift — вниз · gamemode 0 — выживание', 12, 0, -255);
   }
-  showInventory(inv, message) {
-    this.beginPanel('Инвентарь', 'Создание · 2 × 2', 640, 600);
-    const size = 48, gap = 8;
-    for (let i = 0; i < BC.Inventory.CRAFT_SIZE; i++) this.panelSlot('craft:' + i, inv.craftSlotAt(i), -250 + (i % 2) * (size + gap), 150 - ((i / 2) | 0) * (size + gap), size);
-    this.text('→', 22, -92, 112, hex(.84, .85, .79));
+  showInventory(inv, message, page = 0) {
+    const n = Math.sqrt(inv.craft.length);
+    this.beginPanel(n === 3 ? 'Верстак' : 'Инвентарь', 'Создание ' + n + ' × ' + n + '                      Книга рецептов', 640, 600);
+    const offset = n === 2 ? 26 : 0;
+    for (let i = 0; i < inv.craft.length; i++)
+      this.panelSlot('craft:'+i, inv.craft[i], -267+offset+i%n*52, 160-offset-Math.floor(i/n)*52, 48);
+    this.text('→', 22, -86, 121, C.ACCENT);
     const result = inv.craftPreview();
-    this.panelSlot('craft_result', result ? BC.makeSlot(result, inv.craftPreviewCount()) : null, -55, 105, 56, result ? 'Создать: ' + BC.item(result).title : 'Результат');
-    if (message) this.text(message, 12, 110, 125, C.WARN, 'left');
-    this.text('Инвентарь', 17, -245, 30, hex(.86, .79, .61), 'left');
-    this.playerStorage(inv, -28, 48);
-    this.text('Быстрая панель', 15, -245, -155, hex(.86, .79, .61), 'left');
-    this.hotbar(inv, -205, 48);
-    if (BC.game?.touch?.enabled) this.text('Зажмите слот, чтобы взять один предмет', 16, 0, -260, hex(.68, .76, .75));
-    else this.text('ЛКМ: взять / положить стопку · ПКМ: по одному предмету', 12, 0, -260, hex(.68, .76, .75));
+    this.panelSlot('craft_result', result ? BC.makeSlot(result, inv.craftPreviewCount()) : null,
+      -60, 104, 56, result ? 'Создать: ' + BC.item(result).title : 'Результат');
+    const recipes = BC.recipeBook.filter(r => r.size <= n);
+    const pages = Math.ceil(recipes.length/10);
+    page = BC.floorMod(page,pages);
+    recipes.slice(page*10,page*10+10).forEach((r,i) => {
+      this.panelSlot('book:'+BC.recipeBook.indexOf(r),BC.makeSlot(r.result,r.count),
+        25+i%5*51, 160-Math.floor(i/5)*51, 46, BC.item(r.result).title);
+    });
+    if (pages > 1) {
+      this.button('book_prev','<',25,58,62,40,C.NORMAL,18);
+      this.button('book_next','>',213,58,62,40,C.NORMAL,18);
+      this.text((page+1)+' / '+pages,16,150,69);
+    } else this.text('Ещё рецепты на верстаке',13,150,72,C.SUB);
+    this.text(message || 'Выберите рецепт, чтобы разложить материалы', 13, 0, 27, message ? C.WARN : C.SUB);
+    this.playerStorage(inv,-30,49);
+    this.hotbar(inv,-201,49);
+    this.text(BC.game?.touch?.enabled ? 'Удерживайте слот для переноса одного предмета' : 'ЛКМ — стопка · ПКМ — один предмет · Q — выбросить в игре',12,0,-253,C.SUB);
   }
   showStonecutter(inv, machine, message) {
     this.beginPanel('Камнерез', 'Выберите заготовку', 640, 600);
@@ -230,10 +242,10 @@ class Menu {
     this.text('→', 19, 32, 31, hex(.8, .8, .74));
     this.panelSlot('machine:2', machine.output, 60, 15, 52, BC.item(machine.recipe).title);
     this.button('machine_craft', 'Изготовить', 160, 22, 112, 34, rgba(.37, .43, .27));
-    this.text('Инвентарь', 16, -245, -54, hex(.86, .79, .61), 'left');
-    this.playerStorage(inv, -78, 40);
-    this.text('Быстрая панель', 14, -245, -167, hex(.86, .79, .61), 'left');
-    this.hotbar(inv, -208, 40);
+    this.text('Инвентарь', 16, -245, -21, hex(.86, .79, .61), 'left');
+    this.playerStorage(inv, -68, 42);
+    this.text('Быстрая панель', 14, -245, -174, hex(.86, .79, .61), 'left');
+    this.hotbar(inv, -218, 42);
     if (message) this.text(message, 12, 0, -253, hex(1, .75, .45));
   }
   showFurnace(inv, furnace, progress, message) {
@@ -248,19 +260,18 @@ class Menu {
     this.rect(40, 8, rgba(.18, .14, .11), -136, 74);
     this.rect(40, (furnace.coal.count > 0 ? 1 : .15) * 8, rgba(.94, .38, .13), -136, 74);
     this.text('Инвентарь', 16, -245, 34, hex(.86, .79, .61), 'left');
-    this.playerStorage(inv, 10, 40);
-    this.text('Быстрая панель', 14, -245, -138, hex(.86, .79, .61), 'left');
-    this.hotbar(inv, -180, 40);
+    this.playerStorage(inv, -14, 46);
+    this.text('Быстрая панель', 14, -245, -139, hex(.86, .79, .61), 'left');
+    this.hotbar(inv, -190, 46);
     if (message) this.text(message, 12, 0, -244, hex(1, .75, .45));
   }
   showChest(inv, chest) {
     this.beginPanel(chest.deathCache ? 'Сундук погибшего' : 'Сундук', chest.deathCache ? 'Заберите вещи; сундук исчезнет при закрытии' : 'Хранилище · 27 слотов', 640, 600);
     this.text('Содержимое', 15, -244, 156, hex(.86, .79, .61), 'left');
     for (let i = 0; i < 27; i++) this.panelSlot('chest:' + i, chest.slots[i], -220 + (i % 9) * 48, 100 - ((i / 9) | 0) * 48, 40);
-    this.text('Инвентарь', 15, -244, -78, hex(.86, .79, .61), 'left');
-    for (let i = 10; i < BC.Inventory.SLOT_COUNT; i++) { const l = i - 10; this.panelSlot('slot:' + i, inv.slotAtIndex(i), -120 + (l % 5) * 48, -125 - ((l / 5) | 0) * 46, 40); }
-    this.text('Быстрая панель', 13, -244, -199, hex(.86, .79, .61), 'left'); // fixed: overlapped the hotbar
-    for (let i = 0; i < BC.Inventory.HOTBAR_SIZE; i++) this.panelSlot('slot:' + i, inv.slotAtIndex(i), -220 + i * 48, -250, 40);
+    this.text('Инвентарь', 15, -244, -37, C.ACCENT, 'left');
+    this.playerStorage(inv,-83,44);
+    this.hotbar(inv,-237,44);
   }
   static creativeItems() { return BC.Items.values().filter(i => !i.retired()); }
 
@@ -296,9 +307,11 @@ class Menu {
         const h = it.hit; g.fillStyle = this.hovered === h.id ? lighten(h.color, C.HOVER_LIGHTEN) : h.color;
         g.fillRect(X(h.x), Y(h.y, h.h), h.w * s, h.h * s);
       } else if (it.t === 'text') {
-        const img = BC.CubeFont.render(it.value, it.size, it.color);
-        const x = it.align === 'left' ? it.x : it.x - img.width / 2;
-        g.drawImage(img, Math.round(X(x)), Math.round(Y(it.y, img.height)), img.width * s, img.height * s);
+        const small = s < .85 && it.size < 15 && it.value.length > 2;
+        const img = BC.CubeFont.render(it.value, small ? 16 : it.size, it.color);
+        const ratio = small ? Math.min(.82, (this.panelWidth || 460) / img.width * .94) : 1;
+        const x = it.align === 'left' ? it.x : it.x - img.width * ratio / 2;
+        g.drawImage(img, Math.round(X(x)), Math.round(Y(it.y, img.height * ratio)), img.width * s * ratio, img.height * s * ratio);
       } else if (it.t === 'icon') {
         g.drawImage(BC.Textures.icon(it.texture, 64), X(it.x), Y(it.y, it.size), it.size * s, it.size * s);
       } else if (it.t === 'progress') {

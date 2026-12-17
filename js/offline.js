@@ -26,7 +26,7 @@
       worker.addEventListener('statechange', check);
       check();
     });
-    if (registration.waiting) show('Обновление загружено. Закройте все окна игры и откройте снова');
+    if (!first && registration.waiting) show('Обновление загружено. Закройте все окна игры и откройте снова');
     else if (first || (installed && navigator.onLine)) show('Готово к игре без интернета');
   } catch (error) {
     console.warn(error);
