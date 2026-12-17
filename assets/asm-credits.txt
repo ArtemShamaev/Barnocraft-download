@@ -1,0 +1,13 @@
+The current .raw clips were converted from a locally installed Minecraft 1.16 asset index
+with import_minecraft_audio.py. Minecraft sounds are not CC0.
+
+The alternative make_sounds.py recipe uses these CC0 OpenGameArt.org sources:
+
+ - Kenney: "RPG sounds"                          https://opengameart.org/content/50-rpg-sound-effects
+ - TinyWorlds: "Different steps on wood, stone, leaves, gravel and mud"
+                                                 https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud
+ - rubberduck: "100 CC0 SFX", "100 CC0 SFX #2", "100 CC0 metal and wood SFX"
+                                                 https://opengameart.org/content/100-cc0-sfx
+                                                 https://opengameart.org/content/100-cc0-sfx-2
+                                                 https://opengameart.org/content/100-cc0-metal-and-wood-sfx
+ - qubodup: "5 break, crunch impacts"            https://opengameart.org/content/5-break-crunch-impacts
