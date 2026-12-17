@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101b20">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Barnocraft">
+  <meta name="description" content="Играйте в Barnocraft в браузере или добавьте игру на экран iPhone для игры без интернета.">
+  <title>Barnocraft — играть и скачать</title>
+  <link rel="icon" href="assets/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/icon-180.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <script>
+    if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) location.replace('play.html');
+  </script>
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <main>
+    <section class="hero" aria-label="Barnocraft">
+      <h1><img src="assets/title.svg" width="830" height="160" alt="Barnocraft"></h1>
+      <p class="tagline">Строй, исследуй и выживай в мире из кубов.</p>
+      <div class="actions">
+        <a class="button play" href="play.html">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M3 1h3v2h3v2h3v2h3v2h3v2h-3v2h-3v2H9v2H6v2H3z"/></svg>
+          Играть
+        </a>
+        <a class="button download" href="Barnocraft-iOS.zip" download="Barnocraft-iOS.zip">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M8 1h4v8h2V7h3v3h-2v2h-2v2h-2v2H9v-2H7v-2H5v-2H3V7h3v2h2zM1 14h3v3h12v-3h3v6H1z"/></svg>
+          Скачать ZIP <small>9 МБ</small>
+        </a>
+      </div>
+      <a class="jump" href="#install">Как установить на iPhone
+        <svg width="14" height="10" viewBox="0 0 14 10" fill="currentColor" aria-hidden="true"><path d="M0 0h3v2h2v2h4V2h2V0h3v4h-2v2h-2v2H8v2H6V8H4V6H2V4H0z"/></svg>
+      </a>
+    </section>
+    <section class="install" id="install" aria-labelledby="heading">
+      <h2 id="heading">Barnocraft на iPhone</h2>
+      <p class="intro">Добавь игру на экран «Домой» прямо из Safari. Скачивать ZIP для этого не нужно.</p>
+      <ol>
+        <li>
+          <svg class="icon safari" viewBox="0 0 48 48" aria-hidden="true">
+            <circle cx="24" cy="24" r="21" fill="#309dec" stroke="#f8fcff" stroke-width="3"/>
+            <circle cx="24" cy="24" r="16" stroke="#c1ebff" stroke-width="3.5" stroke-dasharray="1.25 2.94" fill="none"/>
+            <path fill="#fff" d="M10 38l10-18 8 8z"/><path fill="#fc4f41" d="M38 10L28 28l-8-8z"/>
+          </svg>
+          <div><h3>Открой игру</h3>
+          <p>В Safari нажми <a href="play.html">«Играть»</a> и дождись главного меню.</p></div>
+        </li>
+        <li>
+          <svg class="icon share" viewBox="0 0 48 48" fill="none" stroke="#64baff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 17h-5a3 3 0 0 0-3 3v20a3 3 0 0 0 3 3h26a3 3 0 0 0 3-3V20a3 3 0 0 0-3-3h-5M24 28V4m-9 9 9-9 9 9"/>
+          </svg>
+          <div><h3>Нажми «Поделиться»</h3>
+          <p>В меню Safari выбери <strong>«На экран „Домой“»</strong>. Если появится «Открыть как веб-приложение», включи его.</p></div>
+        </li>
+        <li>
+          <img class="icon app" src="assets/icon-180.png" width="48" height="48" alt="">
+          <div><h3>Нажми «Добавить»</h3>
+          <p>Запусти игру с иконки при включённом интернете. Дождись сообщения <strong>«Готово к игре без интернета»</strong>.</p></div>
+        </li>
+      </ol>
+      <aside>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l18 18M2 8q2-2 5-2.7M10 4.2Q17 3 22 8M5.5 12q2-2 5.5-2.5M15 10q2 .5 3.5 2M9 16q3-2.5 6 0M12 20h.01"/></svg>
+        <span>После установки можно играть одному без сети. Для мультиплеера нужен интернет.</span>
+      </aside>
+    </section>
+  </main>
+</body>
+</html>

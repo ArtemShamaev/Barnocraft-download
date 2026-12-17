@@ -1,0 +1,72 @@
+:root { color-scheme: dark; --bg: #101b20; --green: #b1ed79; --muted: #b7c5c9; }
+* { box-sizing: border-box; }
+html { background: var(--bg); scroll-behavior: smooth; }
+body { margin: 0; color: #fffaf0; font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
+h1,h2,h3,p,ol { margin: 0; }
+a { color: inherit; text-underline-offset: 3px; }
+a:focus-visible { outline: 3px solid #fff; outline-offset: 5px; }
+.hero {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; min-height: clamp(460px, 38vw, 700px); padding: 48px 16px 32px;
+  background:
+    linear-gradient(transparent 65%, #101b2059 82%, var(--bg) 100%),
+    radial-gradient(ellipse 42% 42% at 50% 58%, #0c202a99, transparent),
+    url(assets/valley.webp) center / cover;
+}
+h1 { width: min(60vw, 860px); filter: drop-shadow(0 6px 0 #21190f42); }
+h1 img { display: block; width: 100%; height: auto; }
+.tagline { font-weight: 600; font-size: clamp(17px, 1.5vw, 23px); color: white; text-shadow: 0 2px 3px #162024, 0 0 12px #0f1418; }
+.actions { margin: 32px 0 25px; display: flex; justify-content: center; gap: 16px; }
+.button {
+  display: inline-flex; align-items: center; gap: 12px; justify-content: center;
+  min-height: 60px; padding: 0 26px; border: 3px solid #111d20; border-radius: 6px;
+  text-decoration: none; font-size: 19px; font-weight: 750;
+  box-shadow: inset 0 3px #ffffff38, inset 0 -5px var(--shade), 0 4px #0c161b, 0 10px 24px #08162144;
+  transition: transform .14s, filter .14s;
+}
+.play { min-width: 193px; color: #142714; background: #aceb65; --shade: #6ea442; }
+.download { background: #26373e; --shade: #17272e; color: #fff; }
+.download small { font-size: 14px; color: #c3d2d7; font-weight: 500; }
+.jump { display: inline-flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 5px; background: #101b20bd; text-decoration: none; font-size: 15px; font-weight: 600; }
+@media (hover: hover) {
+  .button:hover { transform: translateY(-3px); filter: brightness(1.09); }
+  .jump:hover { background: #101b20; }
+}
+.button:active { transform: translateY(3px); }
+.install { width: min(1080px, 92%); margin: auto; padding: 40px 0 46px; text-align: center; }
+h2 { font-size: clamp(28px, 3vw, 40px); line-height: 1.2; letter-spacing: -.04em; }
+.intro { margin: 12px auto 0; font-size: 17px; color: var(--muted); text-wrap: balance; }
+ol { display: grid; grid-template-columns: repeat(3, 1fr); list-style: none; padding: 0; margin: 42px 0 34px; counter-reset: step; }
+li { position: relative; counter-increment: step; padding: 0 clamp(16px, 2.6vw, 40px); }
+li + li { border-left: 1px solid #304047; }
+.icon { width: 46px; height: 46px; display: block; margin: 0 auto 17px; }
+.app { border: 1px solid #426172; border-radius: 11px; }
+h3 { font-size: 20px; letter-spacing: -.02em; line-height: 1.3; }
+h3::before { content: counter(step) ". "; color: var(--green); }
+li p { margin: 9px auto 0; color: var(--muted); line-height: 1.55; font-size: 16px; text-wrap: pretty; }
+li a { color: var(--green); font-weight: 600; }
+strong { font-weight: 600; color: #edf3ee; }
+aside { display: flex; gap: 12px; align-items: center; justify-content: center; color: var(--muted); padding: 24px 0 0; border-top: 1px solid #304047; font-size: 15px; }
+aside svg { flex: none; color: var(--green); }
+@media (max-width: 800px) {
+  h1 { width: min(95vw, 580px); }
+  .hero { min-height: 410px; background-position: center, center, 36% center; }
+  .install { max-width: 550px; width: 88%; padding: 32px 0; }
+  ol { grid-template-columns: 1fr; margin: 18px 0 0; }
+  li { display: grid; grid-template-columns: 44px auto; text-align: left; gap: 18px; padding: 22px 0; }
+  li + li { border-left: 0; border-top: 1px solid #304047; }
+  .icon { width: 42px; height: 42px; margin: 2px 0 0; }
+  aside { text-align: left; align-items: start; }
+}
+@media (max-width: 520px) {
+  .hero { min-height: 475px; padding: 50px 12px 30px; background-position: center, center, 11% center; }
+  .tagline { max-width: 265px; text-wrap: balance; margin-top: 12px; }
+  .actions { width: min(295px, 88%); flex-direction: column; margin: 24px 0; gap: 14px; }
+  .button { min-height: 56px; font-size: 18px; }
+  .intro, li p { font-size: 15px; }
+  h3 { font-size: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .button { transition: none; }
+}
