@@ -141,14 +141,24 @@ class Multiplayer {
         if (command.kind === 'portal') {
           const portal = BC.Portal.touching(world, actor);
           if (portal) {
-            const destination = this.worldFor(BC.otherDimension(world.dimension), active), exit = BC.Portal.safeExit(destination, portal);
+            const destination = this.worldFor(portal.to || BC.otherDimension(world.dimension), active);
+            let exit;
+            try { exit=BC.Realms.arrival(destination,portal); }
+            catch(e){
+              this.send({type:'RESULT',id:m.id,inventory:inventory.snapshot(),reply:{notice:e.message}},peer);
+              return;
+            }
             this.players.set(peer, { ...actor, x: exit.x, y: exit.y, z: exit.z, moving: false, airborne: false, swinging: false, dimension: destination.dimension });
             const arrival = { x: exit.x, y: exit.y, z: exit.z, yaw: actor.yaw, pitch: actor.pitch, selected: m.selected, health: 20, hunger: 20, respawnX: -1, respawnY: -1, respawnZ: -1, creative: false };
             this.send({ type: 'TRANSFER', inventory: inventory.snapshot(), state: this.state(destination, arrival, name) }, peer);
             return;
           }
         }
-        const reply = BC.NetworkGameplay.execute(world, actor, inventory, m.selected, !!m.creative, command);
+        const reply = BC.NetworkGameplay.execute(world, actor, inventory, m.selected, !!m.creative, command,pos=>{
+          if(this.players.get(peer)?.dimension!==world.dimension)return;
+          this.send({type:'PEARL',pos},peer);
+          if(!m.creative)this.send({type:'DAMAGE',amount:5},peer);
+        });
         // The authoritative state precedes the inventory reply on the same ordered stream.
         this.broadcastState(active, pose, name);
         this.send({ type: 'RESULT', id: m.id, inventory: inventory.snapshot(), reply }, peer);
@@ -159,6 +169,7 @@ class Multiplayer {
   }
   handleClient(m, world) {
     switch (m.type) {
+      case 'PEARL': if(m.pos && [m.pos.x,m.pos.y,m.pos.z].every(Number.isFinite))this.listener.pearl(m.pos);return;
       case 'DAMAGE': if (!(m.amount >= 0 && m.amount <= 20)) throw new Error('Некорректный урон'); this.listener.damage(m.amount); return;
       case 'TRANSFER': this.pending = 0; this.listener.transferred(this.readState(m.state, null), m.inventory); return 'stop';
       case 'ERROR': throw new Error('Сервер: ' + m.reason);
@@ -188,10 +199,12 @@ class Multiplayer {
   state(world, pose, name) {
     const snapshot = world.snapshot();
     delete snapshot.drops; // The relay sends these separately.
-    return { save: BC.SaveStore.encodeState(snapshot, pose, name), drops: world.drops, fish: world.fish };
+    return { industryEnabled:world.industry.enabled,save: BC.SaveStore.encodeState(snapshot, pose, name), drops: world.drops, fish: world.fish, throws:world.throws.map(({x,y,z,item})=>({x,y,z,item})) };
   }
   applyEntities(world, state) {
+    world.industry.enabled=!!state.industryEnabled;
     world.drops = (state.drops || []).filter(d => BC.Items.has(d.item) || /:/.test(d.item)).slice(0, 100000);
+    world.throws=(state.throws||[]).slice(0,32).filter(p=>['ENDER_EYE','ENDER_PEARL'].includes(p.item)&&[p.x,p.y,p.z].every(Number.isFinite));
     world.fish = (state.fish || []).slice(0, 1000);
   }
   readState(state, world) {
@@ -223,9 +236,11 @@ class Multiplayer {
         targets.push(player); guests.set(pose.id, player);
       }
       if (simulated !== localWorld) {
+        if(targets.length)simulated.mods.tick(dt,targets[0]);
         simulated.advanceTime(dt); simulated.updateFurnaces(dt); simulated.updateSand(dt); simulated.updateWater(dt); simulated.updateCrops(dt);
         simulated.updateSheep(dt); simulated.updateFish(dt);
       }
+      if(targets.length)BC.Villages.update(simulated,targets.map(p=>p.position),dt);
       simulated.updateHellMobs(dt, targets);
       simulated.updateZombies(dt, targets.length ? targets[0] : localPlayer, targets.slice(1));
       for (const [peer, player] of guests) if (player.health < BC.Player.MAX_HEALTH)
@@ -237,7 +252,7 @@ BC.Multiplayer = Multiplayer;
 
 /** Guest world interactions run serially on the host, including shared container transfers. */
 BC.NetworkGameplay = {
-  execute(world, pose, inv, selected, creative, command) {
+  execute(world, pose, inv, selected, creative, command, onPearl) {
     const none = { screen: '', x: 0, y: 0, z: 0, notice: '' };
     const player = new BC.Player(); player.position = { x: pose.x, y: pose.y, z: pose.z }; player.setCreative(creative); inv.setCreative(creative);
     const origin = { x: pose.x, y: pose.y + BC.Player.EYE, z: pose.z };
@@ -247,16 +262,27 @@ BC.NetworkGameplay = {
     if (kind === 'bow') { world.mods.shootBow(origin, direction, player, inv, selected, command.draw); return none; }
     if (kind === 'attack') {
       const damage = BC.weaponDamage(inv.hotbarItemAt(selected));
-      if (world.attackHellMob(origin, direction, BC.Player.REACH, inv, damage) || world.attackSheep(origin, direction, BC.Player.REACH, inv, damage)
+      if (BC.Villages.hurt(world,BC.Villages.target(world,origin,direction),damage,origin) || world.attackHellMob(origin, direction, BC.Player.REACH, inv, damage,player) || world.attackSheep(origin, direction, BC.Player.REACH, inv, damage)
           || world.attackZombie(origin, direction, BC.Player.REACH, damage)) inv.damageToolAt(selected);
       return none;
     }
     if (kind.startsWith('container')) return container(world, player, inv, command, none);
     const held = inv.hotbarItemAt(selected), placed = BC.toBlock(held);
+    if(kind==='use'&&(held==='ENDER_EYE'||held==='ENDER_PEARL'))
+      return {...none,notice:BC.Realms.throwItem(world,player,inv,selected,origin,direction,onPearl)};
     if (kind === 'use' && (held === 'BUCKET' || held === 'WATER_BUCKET')) { world.useBucket(inv, selected, origin, direction); return none; }
     const hit = world.raycast(origin, direction, BC.Player.REACH);
     if (!hit) return none;
     let { x, y, z } = hit; const block = world.get(x, y, z);
+    if(kind==='industry'){
+      if(x!==command.x||y!==command.y||z!==command.z||!BC.Industry.machine(block))return none;
+      return {...none,notice:world.industry.transfer(hit,inv,command.value)};
+    }
+    if(kind==='use'&&placed!==B.ROTATOR&&BC.Industry.machine(block)&&!BC.Industry.extend(block,placed)){
+      return world.industry.enabled?{...none,screen:'INDUSTRY',x,y,z}:{...none,notice:'Мод выключен'};
+    }
+    if(kind==='use' && held==='IGNITER' && block===B.OBSIDIAN)return {...none,notice:BC.Realms.light(world,hit)};
+    if(kind==='use' && block===B.END_FRAME)return {...none,notice:BC.Realms.useFrame(world,hit,inv,selected,creative)};
     if (kind === 'mine') {
       if (BC.Block.immutable(block) || (!creative && !BC.canMine(block,held))) return none;
       if (!BC.SOLID[block] && !BC.Block.crop(block) && block !== B.LANTERN && block !== B.TORCH) return none;
@@ -267,7 +293,7 @@ BC.NetworkGameplay = {
     }
     if (kind !== 'use') return none;
     if (placed === B.ROTATOR) { if (world.rotate(x, y, z, player)) inv.damageToolAt(selected); return none; }
-    if (block === B.CHEST || block === B.FURNACE || block === B.STONECUTTER) {
+    if ((block === B.CHEST || block === B.FURNACE || block === B.STONECUTTER)&&!BC.Industry.extend(block,placed)) {
       if (block === B.CHEST && !world.openChest(x, y, z)) return { ...none, notice: 'Этот сундук уже открывали' };
       return { screen: BC.BLOCK_NAMES[block], x, y, z, notice: '' };
     }
@@ -284,7 +310,7 @@ BC.NetworkGameplay = {
     else if (placed === B.STAIRS) success = world.placeStairs(x, y, z, yawTurn(-1), player);
     else success = !player.intersects(x, y, z) && world.get(x, y, z) === B.AIR && ((placed !== B.TORCH && placed !== B.LANTERN) || BC.SOLID[world.get(x, y - 1, z)]) && world.set(x, y, z, placed);
     if (success) {
-      if (placed === B.FURNACE || placed === B.CHEST) for (let i = 0; i < yawTurn(-1); i++) world.rotate(x, y, z, player);
+      if (placed === B.FURNACE || placed === B.CHEST || placed === B.CONVEYOR) for (let i = 0; i < yawTurn(-1); i++) world.rotate(x, y, z, player);
       inv.consumeAt(selected, held);
     }
     return none;

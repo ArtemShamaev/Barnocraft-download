@@ -1,4 +1,4 @@
-/* Barnocraft WEB — five world slots in IndexedDB (one atomic transaction per save, covering both
+/* Barnocraft WEB — five world slots in IndexedDB (one atomic transaction per save, covering all
  * dimensions), settings in localStorage, export/import of a slot as a .bcw file. */
 (function () {
 'use strict';
@@ -85,7 +85,7 @@ class SaveStore {
   async load(slot) { return decode(await this.backend.get(slotKey(slot)), slot); }
   async hasDimension(slot, dimension) { return !!(await this.backend.get(dimensionKey(slot, dimension))); }
   async loadDimension(slot, dimension) { return decode(await this.backend.get(dimensionKey(slot, dimension)), slot); }
-  /** Main file holds the host's current position; dimension files hold both worlds. One transaction. */
+  /** Main file holds the host's current position; dimension files hold all worlds. One transaction. */
   async saveUniverse(slot, dimensions, current, pose, inventory, name) {
     const entries = dimensions.map(d => [dimensionKey(slot, d.dimension), record(d, pose, inventory, name)]);
     entries.push([slotKey(slot), record(current, pose, inventory, name)]);
@@ -94,12 +94,12 @@ class SaveStore {
   async save(slot, world, pose, inventory, name) { await this.backend.putAll([[slotKey(slot), record(world, pose, inventory, name)]]); }
   async delete(slot) {
     const existed = await this.exists(slot);
-    await this.backend.deleteAll([slotKey(slot), dimensionKey(slot, 'SURFACE'), dimensionKey(slot, 'HELL_FOREST')]);
+    await this.backend.deleteAll([slotKey(slot), dimensionKey(slot, 'SURFACE'), dimensionKey(slot, 'HELL_FOREST'), dimensionKey(slot, 'END')]);
     return existed;
   }
   async exportSlot(slot) {
     const files = {};
-    for (const [name, key] of [['main', slotKey(slot)], ['surface', dimensionKey(slot, 'SURFACE')], ['hell_forest', dimensionKey(slot, 'HELL_FOREST')]]) {
+    for (const [name, key] of [['main', slotKey(slot)], ['surface', dimensionKey(slot, 'SURFACE')], ['hell_forest', dimensionKey(slot, 'HELL_FOREST')], ['end', dimensionKey(slot, 'END')]]) {
       const data = await this.backend.get(key); if (data) files[name] = data;
     }
     if (!files.main) throw new Error('Слот пуст');
@@ -122,6 +122,10 @@ class SaveStore {
     decode(data.files.main, 0); // validate before writing
     for (let slot = 1; slot <= 5; slot++) if (!(await this.exists(slot))) {
       const entries = [[slotKey(slot), data.files.main]];
+      if (data.files.end) {
+        decode(data.files.end, slot);
+        entries.push([dimensionKey(slot,'END'),data.files.end]);
+      }
       if (data.files.surface) entries.push([dimensionKey(slot, 'SURFACE'), data.files.surface]);
       if (data.files.hell_forest) entries.push([dimensionKey(slot, 'HELL_FOREST'), data.files.hell_forest]);
       await this.backend.putAll(entries);

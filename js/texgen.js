@@ -67,7 +67,143 @@ function gem(green) {
     return green ? (x < 8 ? 0xff54ef92 : 0xff1aab54) : (x < 8 ? 0xff59ffff : 0xff22b8d5);
   });
 }
+// Fixed pixel palettes keep inventory and world textures identical.
+function realmTile(id) {
+  return pixels(16,16,(x,y)=>{
+    const h=BC.mix(191,x,y)>>>0,k=h%4, edge=Math.min(x,y,15-x,15-y);
+    const d=Math.hypot(x-7.5,y-7.5);
+    const brick=y%5===0||(x+Math.floor(y/5)*4)%8===0;
+    switch(id){
+      case 'end_stone': return [0xffe6dfaa,0xffeee8bb,0xfff6f1c8,0xffd5cd95][h%15===0?3:k%3];
+      case 'obsidian': return [0xff161026,0xff251838,0xff130f21,0xff3d285e][h%9===1?3:k%3];
+      case 'purpur': return edge===0||x===7||y===7?0xff844a8b:[0xffbf78bc,0xffd990d3,0xffce84ca,0xffc97dc1][k];
+      case 'nether_brick': return brick?0xff200f1c:[0xff663049,0xff682a3c,0xff5e2031,0xff54182a][k];
+      case 'soul_sand': return [0xff775541,0xff6a4b41,0xff937565,0xff553c33][k];
+      case 'warped_log': return [0xff16485a,0xff237775,0xff136864,0xff134053][(x+(y>>3))%4];
+      case 'warped_leaves':return [0xff168787,0xff169999,0xff138a83,0xff2eb397][k];
+      case 'glowstone':return [0xffffeb84,0xfffffbcc,0xffce8132,0xffffd260][k];
+      case 'magma':return h%5===0?0xffffb22a:k?0xff521827:0xffeb5510;
+      case 'end_portal':return h%32===0?0xffbac6ff:h%13===1?0xff6838ab:0xff100c27;
+      case 'end_frame': case 'filled_frame':
+        if(d<5)return id==='end_frame'?0xff0a2328:Math.abs(x-7)<2?0xff112127:0xff81ff97;
+        return edge<2?0xff368885:edge<3?0xff163443:0xffc7b784;
+      case 'dragon_egg':return h%13?0xff251330:0xffbe5bff;
+      case 'ender_pearl':case 'ender_eye':
+        if(d>7)return null;
+        if(id==='ender_eye'&&d>5)return 0xffcddd44;
+        if(id==='ender_eye'&&Math.abs(x-7)<2)return 0xff10133a;
+        return d>6?0xff10394b:Math.hypot(x-5,y-5)<2?0xffb7fff2:x+y<15?0xff3bdcc0:0xff0e8374;
+      case 'flint':return d<6&&x-y<3?(x-y===2?0xffaaaabc:0xff41435a):null;
+      case 'igniter': {
+        const row=[
+          '          .     ','     .   .+.... ','    .+.   .+    ','     . ... +  . ',
+          '    ##  .+..    ','   #WW#  .   ## ','  #WS#     ##SS#',' #WS#     #SSDD#',
+          ' #WS#   ##SSDD# ','#WW#   #SSDDD#  ','#WS#  #SDDDD#   ','#WS#   #DD##    ',
+          ' #WS###WD#      ','  #WWWWSD#      ','   #SSSD#       ','    ####        '
+        ][y];
+        return ({'#':0xff151624,W:0xfff1ffff,S:0xff95adc7,D:0xff393c55,'.':0xffff822b,'+':0xffffed73})[row[x]]??null;
+      }
+      case 'blaze_rod':return Math.abs(x+y-15)>1||edge<1?null:x+y===15?0xffffee68:0xffdc791b;
+      case 'blaze_powder':return d<6&&k?(k===2?0xffffd24e:0xffef661a):null;
+    }
+  });
+}
+
+// Riveted teal casings and brass moving parts for Механика.
+function factoryTile(id){
+  const dark=0xff162329,shadow=0xff263940,steel=0xff537379,edge=0xff9cb7ad,
+    brass=0xffd68a3a,light=0xffffd675,copper=0xff854833,cyan=0xff6df6da;
+  return pixels(16,16,(x,y)=>{
+    const dx=x-7.5,dy=y-7.5,r=Math.hypot(dx,dy),u=Math.abs(dx),v=Math.abs(dy);
+    const rim=Math.min(x,y,15-x,15-y),hash=BC.mix(119,x,y);
+    const shade=dx+dy<0?edge:steel;
+    if(id==='gear'){
+      const tooth=Math.cos(8*Math.atan2(dy,dx))>.1;
+      if(r<2||r>(tooth?7.8:5.7))return null;
+      return r<3?dark:r<4?light:r<5?copper:dy<0?light:brass;
+    }
+    if(id.endsWith('_plate')||id.endsWith('_dust')){
+      const gold=id.startsWith('gold'),hi=gold?light:0xffe6f4f4,mid=gold?brass:0xff9eb4be,lo=gold?copper:0xff536474;
+      if(id.endsWith('_plate')){
+        const h=y+Math.floor(x/3);
+        if(x<2||x>13||h<6||h>14)return null;
+        return h===6||x===2?hi:h>=13||x===13?lo:h===10?hi:mid;
+      }
+      if(y<5+u*.85||y>12)return hash%39===0&&rim>=2?mid:null;
+      return y===12||hash%4===0?lo:hash%3===0?hi:mid;
+    }
+    if(id==='conveyor'||id==='conveyor_side'){
+      if(id==='conveyor_side'){
+        if(!rim||y===5)return dark;
+        if(y<4)return y===1?edge:steel;
+        if(y<6)return brass;
+        return (x%8-3.5)**2+(y-10)**2<6?steel:shadow;
+      }
+      if(u>6)return u>7?steel:brass;
+      const stripe=y%8-Math.floor(u);
+      return stripe===1||stripe===2?light:stripe===3?copper:y%4===0?dark:shadow;
+    }
+    if(id==='power_cable'){
+      if(u<1||v<1)return u<1&&v<1?cyan:light;
+      if(u<2||v<2)return copper;
+      return rim===0?steel:rim===1?shadow:dark;
+    }
+    if(!rim)return dark;
+    if(rim===1)return x===14||y===14?shadow:edge;
+    if(u===5.5&&v===5.5)return light;
+    if(rim===2)return steel;
+    if(id==='water_wheel'){
+      if(r<1.6)return light;
+      if(r>5.5)return shadow;
+      if(r>4.4)return dy<0?brass:copper;
+      return u<1||v<1||u===v?brass:0xff155765;
+    }
+    if(id==='battery'){
+      if(y===3&&u<2)return brass;
+      if(u>=4||y<5||y===12)return edge;
+      return y%3===2?dark:y<8?cyan:0xff38aa88;
+    }
+    if(id==='crusher'){
+      if(y===3||y===12)return x%4<2?brass:dark;
+      if(y===4||y===11)return shadow;
+      const d=Math.hypot(u-2.5,v);
+      return d<1?light:d<2?copper:d<2.6?brass:dark;
+    }
+    if(id==='metal_press'){
+      if(y<=5&&u<2)return shade;
+      if(y===6||y===7||y>=11)return y===6||y===11?light:brass;
+      return y===10&&u<3?edge:dark;
+    }
+    if(y===3||y===4)return x<6?brass:x<8?light:x>8?steel:dark;
+    if(y===5||y===12)return shadow;
+    if(id==='electric_furnace')return v<2&&u<4?(v<1?cyan:0xff139c9b):dark;
+    if(y===6)return dark;
+    if(y===11||y>=8+Math.floor(u/2)&&x%4!==0)return y===11?brass:light;
+    return dark;
+  });
+}
 const GEN = {
+  'conveyor_side.png':()=>factoryTile('conveyor_side'),
+  ...Object.fromEntries([...BC.factoryBlocks.map(([id])=>id),'GEAR','IRON_DUST','GOLD_DUST','IRON_PLATE','GOLD_PLATE']
+    .map(id=>[id.toLowerCase()+'.png',()=>factoryTile(id.toLowerCase())])),
+  'flint.png':()=>realmTile('flint'), 'igniter.png':()=>realmTile('igniter'),
+  'end_stone.png':()=>realmTile('end_stone'),
+  'obsidian.png':()=>realmTile('obsidian'),
+  'purpur.png':()=>realmTile('purpur'),
+  'nether_brick.png':()=>realmTile('nether_brick'),
+  'soul_sand.png':()=>realmTile('soul_sand'),
+  'warped_log.png':()=>realmTile('warped_log'),
+  'warped_leaves.png':()=>realmTile('warped_leaves'),
+  'glowstone.png':()=>realmTile('glowstone'),
+  'end_frame.png':()=>realmTile('end_frame'),
+  'filled_frame.png':()=>realmTile('filled_frame'),
+  'end_portal.png':()=>realmTile('end_portal'),
+  'dragon_egg.png':()=>realmTile('dragon_egg'),
+  'magma.png':()=>realmTile('magma'),
+  'blaze_rod.png':()=>realmTile('blaze_rod'),
+  'blaze_powder.png':()=>realmTile('blaze_powder'),
+  'ender_pearl.png':()=>realmTile('ender_pearl'),
+  'ender_eye.png':()=>realmTile('ender_eye'),
   'diamond.png': () => gem(false), 'emerald.png': () => gem(true),
   'bookshelf.png': () => pixels(16,16,(x,y) => y%7<2 ? 0xffb57a38 : x%3===0 ? 0xff352017 :
     [0xffba4840,0xff427980,0xffce9e51,0xff505788,0xff65974b][(Math.floor(x/3)+Math.floor(y/7))%5]),
@@ -184,7 +320,7 @@ function workshop(name) {
   .forEach(n => { GEN[n] = () => workshop(n); });
 
 const EQUIPMENT = /^(stone|iron|gold)_(axe|pickaxe|shovel)(_head)?\.png$/;
-const equipmentSupports = f => EQUIPMENT.test(f) || ['gold.png', 'gold_ingot.png', 'iron_ingot.png', 'rotator.png', 'sharp_stick.png', 'stone_blade.png'].includes(f);
+const equipmentSupports = f => EQUIPMENT.test(f) || ['gold_ingot.png', 'iron_ingot.png', 'rotator.png', 'sharp_stick.png', 'stone_blade.png'].includes(f);
 function handle(g) {
   g.polygon(0x35271f, 3, 25, 19, 9, 23, 13, 7, 29, 3, 29);
   g.polygon(0x926137, 5, 25, 20, 10, 22, 13, 7, 27, 5, 27);
@@ -196,15 +332,7 @@ function equipment(file) {
   const g = new Raster(32, 32);
   const gold = file.startsWith('gold'), iron = file.startsWith('iron');
   const dark = gold ? 0x765019 : iron ? 0x354552 : 0x343c42, mid = gold ? 0xdba52c : iron ? 0x96abb9 : 0x78848a, light = gold ? 0xffe58a : iron ? 0xe4f0f1 : 0xb6c0bb;
-  if (file === 'gold.png') {
-    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
-      const v = 91 + BC.floorMod(x * 71 + y * 43 + x * y * 3, 32);
-      g.set(x, y, 0xff000000 | v << 16 | (v + 4) << 8 | (v + 7));
-    }
-    for (const [nx, ny] of [[5, 5], [20, 4], [12, 14], [24, 23], [4, 25]]) {
-      g.fillRect(nx - 1, ny - 1, 7, 6, dark); g.fillRect(nx, ny, 5, 4, mid); g.fillRect(nx, ny, 3, 1, light); g.fillRect(nx, ny + 1, 1, 2, light);
-    }
-  } else if (file.endsWith('ingot.png')) {
+  if (file.endsWith('ingot.png')) {
     g.polygon(dark, 3, 16, 10, 8, 25, 8, 29, 15, 26, 23, 6, 23);
     g.polygon(mid, 5, 16, 10, 10, 24, 10, 26, 16, 24, 21, 7, 21);
     g.polygon(light, 7, 15, 11, 10, 23, 10, 25, 15);
@@ -256,6 +384,93 @@ const asmTiles = {
   wood_sword: 74, stone_sword: 78, iron_sword: 82, arrow: 95, bow: 96,
   stone_shovel: 77, iron_pickaxe: 79, iron_axe: 80, iron_shovel: 81, mutton: 85, cooked_mutton: 86
 };
+// The same mineral palette drives the exposed faces and decorative blocks.
+// Colours run from the shaded rim to the specular edge.
+const metals = {
+  coal: ['#0c0b13','#181820','#282732','#403e49','#646371','#83838d'],
+  iron: ['#764e43','#ab7260','#ce9073','#ebb599','#ffd6b5','#ffe8d6'],
+  gold: ['#934507','#c06c09','#ea9b0a','#ffc928','#ffe666','#fff5b0'],
+  diamond: ['#0e626e','#159da9','#26c3ca','#50e7e5','#8cfcf1','#dcfff9'],
+  emerald: ['#095137','#0c8153','#0dad69','#20d97e','#69faab','#c7ffcd'],
+  quartz: ['#995c55','#c6917c','#dbb49c','#efd4b8','#ffead3','#fff9ec']
+};
+const veins = {
+  coal:[[2,1,4,3],[10,2,3,2],[6,5,3,3],[1,8,2,3],[11,8,4,3],[5,12,4,3],[12,13,2,2]],
+  iron:[[2,2,3,2],[8,1,2,3],[12,4,3,3],[5,6,4,3],[1,10,3,2],[10,10,2,3],[6,13,3,2]],
+  gold:[[4,1,3,3],[11,2,3,2],[1,6,3,3],[7,6,3,2],[12,9,2,3],[4,11,3,2],[8,13,2,2]],
+  diamond:[[2,2,3,3],[8,1,2,2],[11,4,3,3],[6,6,3,3],[2,9,2,3],[10,10,3,3],[5,13,3,2]],
+  emerald:[[3,1,2,3],[10,2,3,4],[5,6,3,4],[1,11,2,3],[11,9,3,3],[7,13,2,2]],
+  quartz:[[3,1,2,4],[5,4,2,3],[10,2,2,4],[12,6,2,3],[1,9,2,3],[3,12,2,2],[7,9,2,4],[9,12,2,3]]
+};
+const ores = new Map();
+for(const name of ['coal','iron','gold','diamond','emerald']){
+  ores.set(name+(['coal','iron','gold'].includes(name)?'.png':'_ore.png'),['stone.png',name]);
+  ores.set('deep_'+name+'_ore.png',['deeprock.png',name]);
+}
+ores.set('quartz_ore.png',['hell_stone.png','quartz']);
+ores.set('nether_gold_ore.png',['hell_stone.png','gold']);
+ores.set('gilded_blackstone.png',['blackstone.png','gold']);
+function mineralTexture(host,metal){
+  const base=BC.Textures.source(BC.Textures.path(host));
+  const size=Math.max(16,base.width),c=canvas(size,size),g=c.getContext('2d');
+  g.imageSmoothingEnabled=false;
+  g.drawImage(base,0,0,size,size);
+  g.scale(size/16,size/16);
+  const palette=metals[metal];
+  for(const [x,y,w,h] of veins[metal]){
+    for(let i=0;i<w;i++)for(let j=0;j<h;j++){
+      if(w+h>=5&&(!i&&!j||i===w-1&&j===h-1))continue;
+      const shade=!j?5:j===h-1?1:i===w-1?2:!i?4:3;
+      const tone=metal!=='coal'?shade:host==='deeprock.png'?(!j?4:0):Math.max(0,shade-2);
+      g.fillStyle=palette[tone];
+      g.fillRect(x+i,y+j,1,1);
+    }
+  }
+  return c;
+}
+function storageTexture(metal){
+  const colors=metal==='iron'?['#545965','#848c99','#9da8b4','#bdc6ce','#d7dde1','#f5ffff']:metals[metal];
+  const palette=colors.map(s=>0xff000000|parseInt(s.slice(1),16));
+  return pixels(16,16,(x,y)=>{
+    const rim=Math.min(x,y,15-x,15-y),stripe=x+y;
+    if(!rim)return palette[0];
+    if(rim===1)return palette[x===14||y===14?1:5];
+    if(rim===2)return palette[x===13||y===13?2:4];
+    if(metal==='coal')return palette[1+BC.mix(34,x,y)%3];
+    if(metal==='iron'&&y%5===0)return palette[2];
+    if(metal==='emerald'&&rim===4)return palette[2];
+    return palette[stripe===9||stripe===13?5:stripe<9||stripe<17&&stripe>13?4:stripe>21?2:3];
+  });
+}
+function blackstoneTexture(kind){
+  const shades=[0xff181420,0xff211d2b,0xff2b2636,0xff342e40,0xff3f384b,0xff50485d,0xff635a70];
+  return pixels(16,16,(x,y)=>{
+    const h=BC.mix(353,x,y),rim=Math.min(x,y,15-x,15-y);
+    if(kind==='blackstone'){
+      // Stagger the short, uneven seams between the dark mineral fragments.
+      const row=y>>2,u=(x+[1,5,3,7][row])%8,v=y%4;
+      const patch=BC.mix(324,row,(x-u+16)%16)%2;
+      if(!v&&u>1||!u&&v<3)return shades[1+h%2];
+      if(v===1&&u>2||u===1&&v===2)return shades[4+patch];
+      return shades[2+patch+h%2];
+    }
+    if(kind.endsWith('bricks')){
+      const u=(x+4*((y>>2)%2))%8,v=y%4;
+      if(kind.startsWith('cracked')&&
+        (x===[5,6,6,7,6,5,6,6,5,4,3,3,4,3,3,2][y]||y>6&&x===12+(y>>1)%3))return shades[0];
+      if(!u||!v)return shades[0];
+      return shades[(v===1||u===1?4:v===3||u===7?2:3)+h%2];
+    }
+    if(rim<2)return shades[rim===0?1:x===14||y===14?2:5];
+    if(kind==='chiseled_blackstone'){
+      const u=Math.min(x,15-x);
+      if(rim===3||y===6&&u>=4&&u<=5||y>=9&&y<=10&&u===6)return shades[0];
+      if(y===5||y===8&&u>4||u===4&&y>=9)return shades[6];
+      if(y>=9&&u>=5)return shades[4];
+    }
+    return shades[3+(h%6===0?1:0)+(x+y<10?1:0)];
+  });
+}
 const sources = new Map(), icons = new Map();
 BC.Textures = {
   pack: 0,
@@ -287,14 +502,18 @@ BC.Textures = {
       result = BC.Textures.pixelCanvas(rows || [['b67ac4', '51465c'], ['51465c', 'b67ac4']]);
       sources.set(name, result); return result; // mod icons may change after registration; cached per name
     }
+    const storage=/^(coal|iron|gold|diamond|emerald)_block\.png$/.exec(file);
+    if(ores.has(file))result=mineralTexture(...ores.get(file));
+    else if(storage)result=storageTexture(storage[1]).toCanvas();
+    else if(file.includes('blackstone'))result=blackstoneTexture(file.slice(0,-4)).toCanvas();
+    if(result){sources.set(name,result);return result;}
     if (name.startsWith('diamond_')) {
-      const ore = name === 'diamond_ore.png';
-      const src = this.source(ore ? 'iron.png' : name.replace('diamond_', 'iron_'));
+      const src = this.source(name.replace('diamond_', 'iron_'));
       const c = canvas(16,16), g = c.getContext('2d');
       g.drawImage(src,0,0,16,16);
       const img = g.getImageData(0,0,16,16), d = img.data;
       for (let i=0; i<d.length; i+=4) {
-        if (ore ? d[i] - d[i+2] > 22 : d[i+2] > 115) {
+        if (d[i+2] > 115) {
           d[i+2] = Math.min(255,d[i]*1.3); d[i+1] = d[i+2]*.94; d[i] *= .32;
         }
       }

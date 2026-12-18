@@ -136,26 +136,29 @@ test('chest has distinct walls and lid, and only one rotating latch', () => {
 test('villages span region borders, support trade, and preserve edits after reload', () => {
   const w = new World(12345);
   assert.ok(w.villages.length >= 3);
-  assert.equal(w.residents.length,w.villages.length*3);
-  const {x,y,z} = w.villages[0];
-  assert.equal(w.get(x-9,y+1,z+7),B.WORKBENCH);
-  assert.equal(w.get(x+5,y+1,z+7),B.FURNACE);
-  assert.equal(w.get(x-7,y+1,z-9),B.BOOKSHELF);
-  assert.equal(w.get(x-5,y+1,z+7),B.CHEST);
+  assert.equal(w.residents.length,w.villages.reduce((n,s)=>n+s.plots.length,0));
+  const {x,y,z,plots} = w.villages[0];
+  const [a,c]=plots.find(p=>p[3]==='house');
+  const [f,g]=plots.find(p=>p[3]==='forge');
+  const [i,j,face]=plots.find(p=>p[3]==='library');
+  assert.equal(w.get(x+a-2,y+1,z+c),B.WORKBENCH);
+  assert.equal(w.get(x+f-2,y+1,z+g),B.FURNACE);
+  assert.equal(w.get(x+i,y+1,z+j-face*2),B.BOOKSHELF);
+  assert.equal(w.get(x+a+2,y+1,z+c),B.CHEST);
   const inv = new Inventory(), p = new Player();
   BC.Cheats.execute('tp village',inv,w,p);
   assert.ok(BC.Villages.nearest(w,p.position));
   assert.equal(p.position.z,BC.Villages.nearest(w,p.position).z+4.5);
-  assert.ok(w.moveChestItem(x-5,y+1,z+7,11,inv,0,true,false));
+  assert.ok(w.moveChestItem(x+a+2,y+1,z+c,11,inv,0,true,false));
   assert.equal(inv.count('EMERALD'),2);
   BC.trade(inv,BC.jobs[0].deals[2]);
   assert.equal(inv.count('BREAD'),4);
   assert.equal(inv.count('EMERALD'),1);
-  w.set(x-9,y+1,z+7,B.AIR);
+  w.set(x+a-2,y+1,z+c,B.AIR);
   const copy = World.restore(w.snapshot());
-  assert.equal(copy.get(x-9,y+1,z+7),B.AIR);
-  assert.equal(copy.chestAt(x-5,y+1,z+7).slots[11].item,null);
-  assert.equal(copy.get(x+5,y+1,z+7),B.FURNACE);
+  assert.equal(copy.get(x+a-2,y+1,z+c),B.AIR);
+  assert.equal(copy.chestAt(x+a+2,y+1,z+c).slots[11].item,null);
+  assert.equal(copy.get(x+f-2,y+1,z+g),B.FURNACE);
   assert.equal(copy.residents.length,w.residents.length);
 });
 
@@ -175,7 +178,8 @@ test('inventory expansion and failed trade preserve stacks and tool wear', () =>
   assert.deepEqual(inv.snapshot(),full);
 });
 
-test('all book recipes work from both orientations, including the last grid row', () => {
+test('all book recipes work from both orientations, including the last grid row', t => {
+  BC.Industry.toggle();t.after(()=>BC.Industry.toggle());
   for (const [i,r] of BC.recipeBook.entries()) {
     const inv = new Inventory();
     const n = Math.max(2,r.size);

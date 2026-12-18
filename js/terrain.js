@@ -64,26 +64,7 @@ const HellTerrain = BC.HellTerrain = {
     return surface;
   },
   generate(region, seed, ox, oz) {
-    const s = salts(seed), R = BC.REGION;
-    for (let x = 0; x < R; x++) for (let z = 0; z < R; z++) {
-      const wx = ox + x, wz = oz + z, floor = HellTerrain.height(seed, wx, wz);
-      const roof = 83 + Math.trunc(noise(s.hellRoof, wx / 35, wz / 35) * 9);
-      for (let y = 0; y <= floor; y++) region.set(x, y, z, y === floor ? B.HELL_SOIL : y < 5 ? B.HELL_BASALT : B.HELL_STONE);
-      for (let y = floor + 1; y <= BC.LAVA_LEVEL; y++) region.set(x, y, z, B.HELL_LAVA);
-      for (let y = roof; y < roof + 5; y++) region.set(x, y, z, B.HELL_BASALT);
-      if (BC.floorMod(wx * 31 + wz * 47 + (seed | 0), 151) === 0) region.set(x, roof - 1, z, B.EMBER_CRYSTAL);
-    }
-    const random = new BC.Rng(BC.mix(s.hellTrees, ox, oz));
-    for (let x = 5; x < R - 5; x += 10) for (let z = 5; z < R - 5; z += 10) {
-      const tx = x + random.nextInt(3) - 1, tz = z + random.nextInt(3) - 1, ground = HellTerrain.height(seed, ox + tx, oz + tz);
-      if (ground <= BC.LAVA_LEVEL || random.nextFloat() < .2) continue;
-      const top = ground + 6 + random.nextInt(5);
-      for (let y = ground + 1; y <= top; y++) region.set(tx, y, tz, B.HELL_LOG);
-      for (let dy = -2; dy <= 2; dy++) for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
-        if (dx * dx + dz * dz + dy * dy > 13 || (dx === 0 && dz === 0 && dy <= 0)) continue;
-        region.set(tx + dx, top + dy, tz + dz, random.nextInt(23) === 0 ? B.EMBER_CRYSTAL : B.HELL_LEAVES);
-      }
-    }
+    BC.Realms.nether(region,seed);
   }
 };
 
@@ -161,6 +142,13 @@ function generateOres(world, random) {
       else if (roll < U.COAL_CHANCE + U.IRON_CHANCE) vein(world, random, x, y, z, B.IRON_ORE, U.IRON_MIN_DEPTH, 3 + random.nextInt(4));
     }
 }
+// A vein can cross a rock boundary. Preserve the host of each cell.
+const deepOre = new Map(['COAL','IRON','GOLD','DIAMOND','EMERALD'].map(name=>
+  [B[name+'_ORE'],B['DEEP_'+name+'_ORE']]));
+function deposit(region,x,y,z,ore){
+  const host=region.get(x,y,z);
+  if(BC.Block.rock(host))region.set(x,y,z,host===B.DEEPSTONE?(deepOre.get(ore)??ore):ore);
+}
 function vein(world, random, x, y, z, ore, minDepth, size) {
   const frontier = [[x, y, z]];
   let placed = 0;
@@ -169,7 +157,7 @@ function vein(world, random, x, y, z, ore, minDepth, size) {
     const cell = frontier[i]; frontier[i] = frontier[frontier.length - 1]; frontier.pop();
     const [cx, cy, cz] = cell;
     if (!world.inside(cx, cy, cz) || cy < 1 || !BC.Block.rock(world.get(cx, cy, cz)) || world.groundHeight(cx, cz) - cy < minDepth) continue;
-    world.set(cx, cy, cz, ore); placed++;
+    deposit(world,cx,cy,cz,ore); placed++;
     for (const s of SIDES) frontier.push([cx + s[0], cy + s[1], cz + s[2]]);
   }
 }
@@ -192,7 +180,13 @@ const Portal = BC.Portal = {
   },
   exit(site, world) { return { x: site.x + .5, y: Portal.floor(site, world.seed, world.dimension) + 1.01, z: site.z + 2.5 }; },
   touching(world, feet) {
+    const end=BC.Realms.touching(world,feet);
+    if(end)return end;
     if (world.get(Math.floor(feet.x), Math.floor(feet.y + .6), Math.floor(feet.z)) !== B.FOREST_PORTAL) return null;
+    const built=world.links.find(a=>feet.y>=a.y+.4 && feet.y<a.y+4 &&
+      (a.side?Math.floor(feet.x)===a.x && feet.z>=a.z+1 && feet.z<a.z+3:
+        Math.floor(feet.z)===a.z && feet.x>=a.x+1 && feet.x<a.x+3));
+    if(built)return built;
     return world.portals.find(p => Math.abs(feet.x - p.x) <= 2.5 && Math.abs(feet.z - p.z - .5) < 1) || null;
   },
   generate(region, seed, dimension, ox, oz, width, depth) {
@@ -229,9 +223,10 @@ class Region {
     this.width = R; this.depth = R;
     this.blocks = new Uint8Array(R * HEIGHT * R);
     this.ground = new Int16Array(R * R);
+    if (dimension === 'END') { BC.Realms.endTerrain(this,seed); return; }
     if (dimension === 'HELL_FOREST') {
       HellTerrain.generate(this, seed, ox, oz);
-      for (let x = 0; x < R; x++) for (let z = 0; z < R; z++) this.ground[x * R + z] = HellTerrain.height(seed, ox + x, oz + z);
+
       Portal.generate(this, seed, dimension, ox, oz, worldWidth, worldDepth);
       return;
     }
@@ -254,9 +249,9 @@ class Region {
         const x = 1 + ores.nextInt(R-2), z = 1 + ores.nextInt(R-2);
         const depth = this.groundHeight(x,z);
         const y = 1 + ores.nextInt(Math.max(1, depth - 3));
-        const ore = i < 28 ? B.DIAMOND_ORE : i < 80 ? B.IRON_ORE : i < 125 ? B.COAL_ORE : B.GRAVEL;
+        const ore = i < 28 ? B.DIAMOND_ORE : i < 80 ? B.IRON_ORE : i < 125 ? B.COAL_ORE : i < 135 ? B.EMERALD_ORE : B.GRAVEL;
         if (ore === B.DIAMOND_ORE && y > 6) continue;
-        for (const [dx,dz] of [[0,0],[1,0],[0,1]]) if (BC.Block.rock(this.get(x+dx,y,z+dz))) this.set(x+dx,y,z+dz,ore);
+        for (const [dx,dz] of [[0,0],[1,0],[0,1]]) deposit(this,x+dx,y,z+dz,ore);
       }
       this.generateTrees(new BC.Rng(BC.mix(salts(seed).trees, ox, oz)), seed);
       Portal.generate(this, seed, dimension, ox, oz, worldWidth, worldDepth);

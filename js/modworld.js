@@ -139,6 +139,7 @@ class ModWorld {
         }
       }
     }
+    BC.Realms.tickThrows(this.world,dt);
     this.projectiles = this.projectiles.filter(p => {
       p.life -= dt; let hit = false;
       const speed = Math.hypot(p.velocity.x, p.velocity.y, p.velocity.z);
@@ -146,6 +147,11 @@ class ModWorld {
       for (let i = 0; i < steps && !hit; i++) {
         const delta = { x: p.velocity.x * h, y: p.velocity.y * h, z: p.velocity.z * h };
         const length = Math.hypot(delta.x, delta.y, delta.z);
+        if(p.source==='player' && this.world.residents.length &&
+          BC.Villages.hurt(this.world,BC.Villages.target(this.world,p.position,BC.vec.norm(delta),length),p.damage,p.position)){hit=true;break;}
+        if(p.source==='player' && this.world.dimension!=='SURFACE' &&
+          (BC.Realms.strike(this.world,p.position,BC.vec.norm(delta),length,p.damage,player) ||
+           this.world.dimension==='HELL_FOREST' && this.world.attackHellMob(p.position,delta,length,null,p.damage))) {hit=true;break;}
         if (this.world.raycast(p.position, delta, length)) { hit = true; break; }
         p.position.x += delta.x; p.position.y += delta.y; p.position.z += delta.z; p.velocity.y -= 8 * h;
         const targets = ['player', ...this.entities.keys(), ...this.world.zombies.map(z => z.id), ...this.world.sheep.map(s => s.id)];
@@ -342,6 +348,7 @@ function give(args, inventory) {
     t.id.substring(t.id.indexOf(':') + 1).toLowerCase().replace(/_/g, '') === normalized
     || t.id.toLowerCase().replace(/_/g, '') === normalized || t.title.toLowerCase().replace(/ /g, '') === normalized));
   if (!type) return 'Неизвестный предмет: ' + args[1];
+  if(!BC.Industry.available(type.id))return 'Включите мод «Механика»';
   const amount = args.length > 2 ? Number(args[2]) : 1;
   if (!Number.isInteger(amount)) return 'Количество должно быть числом';
   if (amount < 1 || amount > 9999) return 'Количество должно быть от 1 до 9999';
@@ -378,6 +385,8 @@ function coordinates(values, p) {
   });
 }
 function teleport(args, world, p) {
+  if(['stronghold','fortress','bastion','city'].includes(args[1]))
+    return BC.Realms.warp(world,p,args[1]) || 'В этом измерении такого места нет';
   if (args.length === 4) {
     const [x, y, z] = coordinates(args.slice(1), p);
     if (!world.inside(x, y, z) || !world.inside(x, y + 1, z)) return 'Координаты вне мира';
@@ -405,6 +414,7 @@ function teleport(args, world, p) {
   }
   if (args.length !== 2) return 'Формат: tp river|portal';
   if (args[1].toLowerCase() === 'portal') {
+    if(world.dimension==='END'){Object.assign(p,BC.Realms.endArrival(world));return 'Платформа Энда';}
     let nearest = null, best = Infinity;
     for (const s of world.portals) { const d = (s.x + .5 - p.x) ** 2 + (s.z + .5 - p.z) ** 2; if (d < best) { best = d; nearest = s; } }
     if (!nearest) return 'Портал не найден';

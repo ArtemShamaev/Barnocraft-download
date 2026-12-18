@@ -16,7 +16,7 @@ const goals = [
   ['Выплавьте железо в печи', ['IRON_INGOT', 'IRON_PICKAXE']],
   ['Сделайте железную кирку', ['IRON_PICKAXE']],
   ['Добудьте алмаз железной киркой', ['DIAMOND','DIAMOND_PICKAXE']],
-  ['Найдите портал в Адский лес', []]
+  ['Найдите портал в Незер · tp portal', []]
 ];
 
 class Game {
@@ -180,6 +180,7 @@ class Game {
     }
     if (code === 'KeyE') {
       if (this.screen === 'GAME') this.show('INVENTORY');
+      else if (this.screen==='INDUSTRY'||this.screen==='INDUSTRY_GUIDE') this.back();
       else if (DRAG_SCREENS.has(this.screen)) { this.inventoryDrag = null; this.inventoryDragOne = false; this.back(); }
       return;
     }
@@ -247,6 +248,12 @@ class Game {
     } else if (e.code === 'Backspace') this.commandBuffer = this.commandBuffer.slice(0, -1);
     else if (e.code === 'Enter' || e.code === 'NumpadEnter') {
       const entered = this.commandBuffer.trim();
+      const travel = /^\/?tp (nether|end|surface)$/i.exec(entered);
+      if(travel && !this.isGuest()){
+        this.commandOpen=false;this.commandBuffer='';this.hud.command='';
+        const to={nether:'HELL_FOREST',end:'END',surface:'SURFACE'}[travel[1].toLowerCase()];
+        this.updatePortal(0,{to});return;
+      }
       const result = this.isGuest() && !(entered.startsWith('give ') || entered.startsWith('gamemode '))
         ? 'Команды мира доступны хозяину сервера' : BC.Cheats.execute(entered, this.inventory, this.world, this.player);
       this.commandOpen = false; this.commandBuffer = ''; this.hud.command = entered + '  |  ' + result;
@@ -344,6 +351,14 @@ class Game {
     this.hand.swing = .3;
     if (this.isGuest() && this.multiplayer.busy()) return;
     const held = this.inventory.hotbarItemAt(this.selected), food = held && BC.item(held).foodValue() > 0;
+    if(name==='place' && (held==='ENDER_EYE'||held==='ENDER_PEARL')){
+      if(this.isGuest())this.requestNetwork({kind:'use'});
+      else {
+        const msg=BC.Realms.throwItem(this.world,this.player,this.inventory,this.selected,this.eye(),this.direction());
+        if(msg)this.hud.notify(msg);
+      }
+      return;
+    }
     if (name === 'place') {
       const resident = BC.Villages.target(this.world,this.eye(),this.direction());
       if (resident) { this.trader=resident; this.show('TRADE'); return; }
@@ -363,7 +378,7 @@ class Game {
     if (this.world.mods.playerAction(name === 'place', this.eye(), this.direction(), this.player, this.inventory, this.selected)) { this.resetBreakProgress(); return; }
     if (name === 'break') {
       const damage = BC.weaponDamage(held);
-      if (this.world.attackHellMob(this.eye(), this.direction(), Player.REACH, this.inventory, damage)
+      if (BC.Villages.hurt(this.world,BC.Villages.target(this.world,this.eye(),this.direction()),damage,this.eye()) || this.world.attackHellMob(this.eye(), this.direction(), Player.REACH, this.inventory, damage,this.player)
           || this.world.attackSheep(this.eye(), this.direction(), Player.REACH, this.inventory, damage)
           || this.world.attackZombie(this.eye(), this.direction(), Player.REACH, damage)) {
         BC.sound('hit', .35); this.inventory.damageToolAt(this.selected); this.breakHeld = false; this.resetBreakProgress();
@@ -377,8 +392,17 @@ class Game {
     const world = this.world, inv = this.inventory, hit = this.target();
     if (!hit) return;
     const block = world.get(hit.x, hit.y, hit.z), held = inv.hotbarItemAt(this.selected), toPlace = BC.toBlock(held);
+    if(held==='IGNITER'&&block===B.OBSIDIAN){this.hud.notify(BC.Realms.light(world,hit));return;}
+    if(block===B.END_FRAME){
+      this.hud.notify(BC.Realms.useFrame(world,hit,inv,this.selected,this.player.creative));return;
+    }
     if (toPlace === B.ROTATOR) { if (world.rotate(hit.x, hit.y, hit.z, this.player)) inv.damageToolAt(this.selected); return; }
-    if (CONTAINERS.has(BC.BLOCK_NAMES[block])) {
+    if(block===B.CONVEYOR&&toPlace===B.ROTATOR){if(world.rotate(hit.x,hit.y,hit.z,this.player))inv.damageToolAt(this.selected);return;}
+    if(BC.Industry.machine(block)&&!BC.Industry.extend(block,toPlace)){
+      if(!world.industry.enabled){this.hud.notify('Включите «Механику» в меню модов');return;}
+      this.container=hit;this.message='';this.show('INDUSTRY');return;
+    }
+    if (CONTAINERS.has(BC.BLOCK_NAMES[block])&&!BC.Industry.extend(block,toPlace)) {
       this.container = { x: hit.x, y: hit.y, z: hit.z };
       if (block === B.CHEST && !world.openChest(hit.x, hit.y, hit.z)) { this.hud.notify('Этот сундук уже открывали'); return; }
       BC.sound('open'); this.show(BC.BLOCK_NAMES[block]);
@@ -401,7 +425,7 @@ class Game {
     if (toPlace === B.STAIRS) { if (world.placeStairs(x, y, z, turn(-1), this.player)) inv.consumeAt(this.selected, held); return; }
     if (this.player.intersects(x, y, z) || world.get(x, y, z) !== B.AIR) return;
     if (toPlace !== null && held && ((toPlace !== B.TORCH && toPlace !== B.LANTERN) || BC.SOLID[world.get(x, y - 1, z)]) && world.set(x, y, z, toPlace)) {
-      if (toPlace === B.FURNACE || toPlace === B.CHEST) for (let t = 0; t < turn(-1); t++) world.rotate(x, y, z, this.player);
+      if (toPlace === B.FURNACE || toPlace === B.CHEST || toPlace === B.CONVEYOR) for (let t = 0; t < turn(-1); t++) world.rotate(x, y, z, this.player);
       BC.blockSound('place', toPlace); inv.consumeAt(this.selected, held);
     }
   }
@@ -409,13 +433,14 @@ class Game {
   updateBreakProgress(tpf) {
     if (!this.active || !this.world) { if (this.breakHeld) { this.breakHeld = false; this.resetBreakProgress(); } return; }
     if (!this.breakHeld || !this.pointerReady()) { if (this.breakProgress > 0) this.resetBreakProgress(); return; }
-    const hit = this.target(); if (!hit) { this.resetBreakProgress(); return; }
+    const hit = this.target();
+    if (!hit || BC.Villages.target(this.world,this.eye(),this.direction())) { this.resetBreakProgress(); return; }
     const { x, y, z } = hit, world = this.world, block = world.get(x, y, z);
     if (BC.Block.immutable(block) || block === B.AIR || (!BC.SOLID[block] && block !== B.TORCH && block !== B.LANTERN && !BC.Block.crop(block))) { this.resetBreakProgress(); return; }
     if (this.breakX !== x || this.breakY !== y || this.breakZ !== z) { this.breakX = x; this.breakY = y; this.breakZ = z; this.breakProgress = 0; }
     const tool = this.inventory.hotbarItemAt(this.selected), need = BC.Block.breakTime(block, tool);
     if (!this.player.creative && !BC.canMine(block,tool)) {
-      this.hud.notify(block === B.IRON_ORE ? 'Нужна каменная кирка или лучше' : 'Нужна железная кирка или лучше');
+      this.hud.notify(block===B.OBSIDIAN?'Нужна алмазная кирка':['Нужна кирка','Нужна каменная кирка или лучше','Нужна железная кирка или лучше'][BC.miningTier(block)]);
       this.breakHeld=false; this.resetBreakProgress(); return;
     }
     if (this.isGuest()) {
@@ -477,7 +502,7 @@ class Game {
         if (BC.yandex) {
           m.show('Barnocraft','WEB Edition',[
             {id:'worlds',label:'Миры'}, {id:'case',label:'Получить спец. кейс'},
-            {id:'settings',label:'Настройки'}],this.message || (BC.yandex.cases ? 'Кейсы в меню паузы × ' + BC.yandex.cases : ''));
+            {id:'mods',label:'Моды'},{id:'settings',label:'Настройки'}],this.message || (BC.yandex.cases ? 'Кейсы в меню паузы × ' + BC.yandex.cases : ''));
           m.backdrop = .55; return;
         }
         m.show('Barnocraft', 'WEB Edition', [{ id: 'worlds', label: 'Миры' }, { id: 'multiplayer', label: 'Мультиплеер' }, { id: 'mods', label: 'Моды' },
@@ -492,7 +517,9 @@ class Game {
         return;
       }
       case 'WORLDS': this.worldSlots = await this.saves.list(); if (this.screen === 'WORLDS') m.showWorlds(this.worldSlots, this.message); return;
-      case 'MODS': m.showMods(BC.ModCatalog.entries(), this.message); return;
+      case 'MODS': m.showMods([BC.Industry.entry(),...(BC.ModCatalog?.entries()||[])], this.message); return;
+      case 'INDUSTRY_GUIDE': m.showIndustryGuide(); return;
+      case 'INDUSTRY': this.drawIndustry(); return;
       case 'CREATE_WORLD': m.showCreateWorld(this.worldNameBuffer, this.message); return;
       case 'DELETE_WORLD': m.showDeleteWorld((this.worldSlots[this.deletingSlot] || {}).name || 'Мир ' + this.deletingSlot, this.message); return;
       case 'SETTINGS': {
@@ -507,7 +534,7 @@ class Game {
       }
       case 'PAUSE': {
         const hell = this.world && this.world.dimension === 'HELL_FOREST';
-        const title = hell ? 'Адский лес' : this.isGuest() ? 'Сетевая игра' : this.worldName || 'Мир ' + this.slot;
+        const title = hell || this.world?.dimension==='END' ? BC.DIMENSIONS[this.world.dimension] : this.isGuest() ? 'Сетевая игра' : this.worldName || 'Мир ' + this.slot;
         const subtitle = !this.multiplayer ? 'Пауза • изменения сохраняются' : this.isGuest() ? 'Мир хранится у хозяина' : this.serverAddresses;
         const buttons = [{ id: 'resume', label: 'Продолжить' }, { id: 'settings', label: 'Настройки' }];
         if (BC.yandex) {
@@ -540,9 +567,15 @@ class Game {
         m.showFurnace(this.inventory, f, this.world.furnaceProgressAt(c.x, c.y, c.z), this.message); return;
       }
       case 'CHEST': { const c = this.container, chest = this.world.chestAt(c.x, c.y, c.z); if (!chest) { this.show('GAME'); return; } m.showChest(this.inventory, chest); return; }
-      case 'LOADING': m.showLoading(this.loadingSlot === 0 ? (this.world ? this.world.dimension === 'HELL_FOREST' ? 'Переход в Адский лес' : 'Переход в обычный мир' : 'Загрузка сетевого мира') : 'Загрузка мира ' + this.loadingSlot); return;
+      case 'LOADING': m.showLoading(this.loadingSlot === 0 ? (this.world ? 'Переход · '+BC.DIMENSIONS[this.world.dimension] : 'Загрузка сетевого мира') : 'Загрузка мира ' + this.loadingSlot); return;
       default: return;
     }
+  }
+  drawIndustry(){
+    const system=this.world.industry,device=system.at(this.container);
+    if(!device||!system.enabled){this.show('GAME');return;}
+    this.menu.showIndustry(this.inventory,system,device,this.message);
+    this.machineRefresh=.25;
   }
   refresh() { if (!this.active) this.show(this.screen); }
   relayAddress() { return this.networkAddress + ':' + this.networkPort; }
@@ -597,12 +630,24 @@ class Game {
       catch (e) { this.message = 'Не удалось удалить мир: ' + e.message; }
       this.deletingSlot = 0; this.show('WORLDS'); return;
     }
+    if(id==='factory_guide')return this.show('INDUSTRY_GUIDE');
+    if(id==='mod_toggle:native:industry'){
+      const saved=BC.Industry.toggle();
+      this.message=saved?(BC.Industry.enabled?'Механика включена':'Механика выключена'):'Настройка действует до перезагрузки';
+      return this.show('MODS');
+    }
     if (id.startsWith('mod_toggle:')) { BC.ModCatalog.toggle(id.substring(11)); this.message = 'Изменения применятся при входе в мир'; this.show('MODS'); return; }
     if (id.startsWith('mod_remove:')) { BC.ModCatalog.remove(id.substring(11)); this.show('MODS'); return; }
     if (id === 'mod_add_folder') { this.folderInput.click(); return; }
     if (id === 'mod_add_file') { this.fileInput.click(); return; }
     if (id.startsWith('hotbar:')) id = 'slot:' + id.substring(7);
     const c = this.container, world = this.world, inv = this.inventory;
+    if(this.screen==='INDUSTRY'&&(id.startsWith('slot:')||id.startsWith('factory:'))){
+      const action=id.startsWith('slot:')?Number(id.slice(5)):id.slice(8);
+      if(this.isGuest())return this.requestNetwork({kind:'industry',x:c.x,y:c.y,z:c.z,value:action});
+      this.message=world.industry.transfer(c,inv,action);
+      return this.drawIndustry();
+    }
     if (id.startsWith('deal:') && this.screen==='TRADE') {
       this.message = BC.trade(inv,BC.jobs[this.trader.job].deals[+id.slice(5)]);
       this.show('TRADE'); return;
@@ -732,6 +777,8 @@ class Game {
       case 'PAUSE': this.show('GAME'); return;
       case 'MULTIPLAYER': this.cancelConnection(); this.show('MAIN'); return;
       case 'OPEN_NETWORK': this.show('PAUSE'); return;
+      case 'INDUSTRY_GUIDE': return this.show('MODS');
+      case 'INDUSTRY': return this.show('GAME');
       case 'WORLDS': case 'MODS': case 'CREATE_WORLD': this.creatingWorldName = false; this.show('MAIN'); return;
       case 'DELETE_WORLD': this.deletingSlot = 0; this.show('WORLDS'); return;
       case 'SETTINGS': this.show(this.settingsBack); return;
@@ -765,11 +812,7 @@ class Game {
       if (await this.saves.exists(target)) saved = await this.saves.load(target);
       else {
         const world = new World(); const spawn = new Player(); spawn.respawn(world);
-        const site = world.villages[0];
-        if (site) {
-          spawn.position = {x:site.x+.5, y:site.y+1.001, z:site.z+13.5};
-          world.setDayTime(.40);
-        }
+        world.setDayTime(.40);
         const pose = { x: spawn.position.x, y: spawn.position.y, z: spawn.position.z, yaw: 0, pitch: 0, selected: 0, health: 20, hunger: 20, respawnX: -1, respawnY: -1, respawnZ: -1, creative: false };
         const name = requestedName || 'Мир ' + target;
         await this.saves.save(target, world.snapshot(), pose, Inventory.emptySnapshot(), name);
@@ -796,7 +839,7 @@ class Game {
     if (player.collides(this.world)) player.respawn(this.world);
     this.attachView();
     this.pythonMods = BC.PythonModApi && new BC.PythonModApi(this.world, player, this.inventory);
-    this.prefetchDimension(BC.otherDimension(this.world.dimension));
+    for(const id of Object.keys(BC.DIMENSIONS))this.prefetchDimension(id);
   }
   attachView() {
     this.worldView = new BC.WorldView(this.world);
@@ -864,27 +907,32 @@ class Game {
   }
 
   // ------------------------------------------------------------ dimensions
-  async updatePortal(dt) {
+  async updatePortal(dt,command=null) {
     this.portalCooldown = Math.max(0, this.portalCooldown - dt);
-    if (!this.active || !this.world || this.portalCooldown > 0 || this.portalBusy) return;
-    const portal = BC.Portal.touching(this.world, this.player.position); if (!portal) return;
+    if (!this.active || !this.world || (!command && this.portalCooldown > 0) || this.portalBusy) return;
+    const portal = command || BC.Portal.touching(this.world, this.player.position); if (!portal) return;
     if (this.isGuest()) { if (!this.multiplayer.busy()) { this.requestNetwork({ kind: 'portal' }); this.portalCooldown = 1; } return; }
     this.portalBusy = true;
     try {
-      const destination = await this.dimensionWorld(BC.otherDimension(this.world.dimension));
+      const source=this.world;
+      const destination = await this.dimensionWorld(portal.to || BC.otherDimension(this.world.dimension));
       if (!destination || !this.world) throw new Error('Измерение недоступно');
       if (!(await this.saveNow())) { this.portalCooldown = 3; return; }
-      this.switchDimension(destination, BC.Portal.safeExit(destination, portal));
+      if(this.world!==source||!this.active)return;
+      this.switchDimension(destination, BC.Realms.arrival(destination, portal));
       this.saveNow();
     } catch (e) { this.portalCooldown = 3; this.hud.notify(e.message); }
     finally { this.portalBusy = false; }
   }
   switchDimension(destination, arrival) {
     const p = this.player;
+    this.world.throws=this.world.throws.filter(t=>t.player!==p);
     this.dimensionBeds.set(this.world.dimension, { x: p.respawnX, y: p.respawnY, z: p.respawnZ });
     if (this.pythonMods) { this.pythonMods.close(); this.pythonMods = null; }
     if (this.worldView) this.worldView.close();
     if (destination.dimension === 'HELL_FOREST' && !p.creative && !this.isGuest()) this.world.goal = goals.length;
+    this.yaw = destination.dimension==='HELL_FOREST'? Math.PI:0;
+    this.pitch=destination.dimension==='END' ? .28 : 0;
     this.world = destination; this.dimensionWorlds.set(destination.dimension, destination);
     Object.assign(p.position, { x: arrival.x, y: arrival.y, z: arrival.z }); p.velocityY = 0; p.grounded = false;
     const bed = this.dimensionBeds.get(destination.dimension) || { x: -1, y: -1, z: -1 }; p.restoreRespawnPoint(bed.x, bed.y, bed.z);
@@ -961,6 +1009,7 @@ class Game {
         this.inventory.restore(items); this.inventory.setCreative(this.player.creative);
         this.switchDimension(state.world, { x: state.pose.x, y: state.pose.y, z: state.pose.z });
       },
+      pearl: pos => {this.player.position=pos;this.player.velocityY=0;},
       damage: amount => this.player.damage(amount),
       changed: () => {
         if (CONTAINERS.has(this.screen)) {
@@ -970,7 +1019,11 @@ class Game {
       },
       result: (items, reply) => {
         this.inventory.restore(items); this.inventory.setCreative(this.player.creative);
+        if(this.screen==='INDUSTRY'){this.message=reply.notice||'';this.drawIndustry();return;}
         if (reply.notice) this.hud.notify(reply.notice);
+        if(this.active&&reply.screen==='INDUSTRY'){
+          this.container={x:reply.x,y:reply.y,z:reply.z};this.message='';this.show('INDUSTRY');return;
+        }
         // A delayed reply must not reopen a screen after the player pressed Escape.
         if (this.active) {
           if (CONTAINERS.has(reply.screen)) { this.container = { x: reply.x, y: reply.y, z: reply.z }; this.show(reply.screen); }
@@ -1046,6 +1099,7 @@ class Game {
       if (block !== null && block !== B.ROTATOR) this.action('place');
     }
     if (this.world && !guest) this.world.updateFurnaces(tpf);
+    if(this.screen==='INDUSTRY'&&(this.machineRefresh-=tpf)<=0)this.drawIndustry();
     if (this.world && this.screen === 'FURNACE') {
       const c = this.container, f = this.world.furnaceAt(c.x, c.y, c.z);
       if (f) {
@@ -1079,12 +1133,15 @@ class Game {
     if (this.active && this.world) {
       this.lavaClock -= tpf;
       const p = player.position;
+
+      if(this.world.get(Math.floor(p.x),Math.floor(p.y-.05),Math.floor(p.z))===B.MAGMA && this.lavaClock<=0){player.damage(2);this.lavaClock=.75;}
       if (this.world.get(Math.floor(p.x), Math.floor(p.y + .2), Math.floor(p.z)) === B.HELL_LAVA && this.lavaClock <= 0) { player.damage(4); this.lavaClock = .75; }
     }
     if (player.health < this.lastPlayerHealth) { this.hud.damageFlash(); BC.sound(player.dead() ? 'player_die' : 'hurt'); }
     this.lastPlayerHealth = player.health;
     if (player.dead() && this.world) {
       if (!this.world.keepInventory && !guest) this.world.createDeathChest(this.inventory, player.position);
+      this.world.throws=this.world.throws.filter(t=>t.player!==player);
       player.respawn(this.world); player.restoreHunger(Player.MAX_HUNGER);
       // Fixed: the death message is shown in game (the Java edition only stored it for menus).
       this.hud.notify(this.world.keepInventory ? 'Вы погибли. Инвентарь сохранён' : 'Вы погибли. Вещи остались в сундуке на месте гибели');
@@ -1106,7 +1163,7 @@ class Game {
     }
     if (this.screen === 'LOADING' && this.worldView && this.worldView.ready(player.position.x, player.position.z)) { this.autosave = 0; this.show('GAME'); }
     if (this.pythonMods && this.world && this.active) this.pythonMods.tick(tpf, this.selected, this.yaw);
-    if (this.active && this.worldView && this.worldView.ready(player.position.x, player.position.z)) {
+    if (this.active && this.worldView && this.worldView.loadedAt(player.position.x, player.position.z)) {
       const forward = { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) }, right = { x: Math.cos(this.yaw), z: -Math.sin(this.yaw) };
       const m = this.movement; let mx = 0, mz = 0;
       if (this.analogMove && Math.hypot(this.analogMove.x, this.analogMove.y) > .2) {
@@ -1142,12 +1199,37 @@ class Game {
     this.hud.hint = this.bowStart != null ? 'Натяжение ' + Math.min(100, Math.floor((performance.now() - this.bowStart) / 9)) + '%' : this.active && !this.mapInteraction && !this.pointerReady() ? 'Нажмите, чтобы продолжить' : '';
     if (this.active && this.world && !this.hud.hint && !this.commandOpen) {
       const target = BC.Villages.target(this.world, this.eye(), this.direction());
+      if(!target&&this.world.industry.nodes.size){
+        const hit=this.target(),m=hit&&this.world.industry.at(hit);
+        if(m)this.hud.hint=BC.item(m.type).title+' · '+(this.world.industry.enabled?
+          this.world.industry.info(m).status+' · '+(this.touch.enabled?'ИСП':'ПКМ'):'Мод выключен');
+      }
       if (target) this.hud.hint = BC.jobs[target.job].title + ' · ' + (this.touch.enabled ? 'ИСП' : 'ПКМ') + ' — обмен';
     }
     if (!this.active) this.menu.hover(this.cursor.x, this.cursor.y);
   }
   updateGoal() {
     this.hud.goal = '';
+    if(this.active && this.world?.dimension==='HELL_FOREST'){
+      const s=this.world.portals[0];
+      this.hud.goal=this.inventory.count('ENDER_EYE')>=4?'Вернитесь в портал · '+s.x+' '+s.z:
+        this.inventory.count('BLAZE_ROD')>=2&&this.inventory.count('ENDER_PEARL')>=4?'Сделайте порошок и 4 ока Энда':
+        'Крепость '+s.x+' '+(s.z+30)+' · Бастион '+(s.x+30)+' '+s.z;
+      return;
+    }
+    if(this.active && this.world?.boss){
+      const boss=this.world.boss;
+      this.hud.goal=boss.hp?(boss.crystals?'Сбейте кристаллы стрелами':'Атакуйте дракона у фонтана'):
+        this.player.position.x>BC.WIDTH/2+64?'Обратные врата у города':'Центр — домой · Север — город Энда';return;
+    }
+    if(this.active && this.world?.hasHall && (this.inventory.count('ENDER_EYE')||this.inventory.count('BLAZE_ROD'))){
+      const room=BC.Realms.hall(this.world),p=this.player.position;
+      const a=p.y>room.y+6?BC.Realms.entrance(this.world):room;
+      const dx=a.x+.5-p.x,dz=a.z+.5-p.z,dist=Math.hypot(dx,dz);
+      const angle=Math.atan2(-dx,-dz)-this.yaw;
+      const direction=Math.cos(angle)>.96?'прямо':Math.sin(angle)>0?'левее':'правее';
+      this.hud.goal=dist<9?(a===room?'Вставьте око в каждую пустую рамку':'Вход в крепость · спуститесь по лестнице'):'Крепость Энда · '+direction+' · '+Math.round(dist)+' м';return;
+    }
     if (!this.active || this.player.creative || this.isGuest() || this.world.dimension !== 'SURFACE') return;
     const before = this.world.goal;
     while (this.world.goal < goals.length) {
@@ -1172,9 +1254,15 @@ class Game {
   }
   updateLighting(dt, menuScene) {
     const R = BC.Render, hell = this.world && this.world.dimension === 'HELL_FOREST' && !menuScene;
-    this.atmosphere.mesh.visible = !hell;
-    R.setAmbientFloor(hell ? .28 : menuScene ? .012 : this.world && this.world.dimension === 'HELL_FOREST' ? .28 : .012);
-    if (hell) {
+    R.shared.realmTime.value+=dt;
+    const end=!menuScene && this.world?.dimension==='END';
+    this.atmosphere.mesh.visible = !hell && !end;
+    R.setAmbientFloor(hell ? .49 : .012);
+    if(end) {
+      const fog=new THREE.Color(.104,.045,.18);
+      R.setAmbientFloor(.31);this.renderer.setClearColor(fog);R.setDaylight(.61);
+      R.setAtmosphere(new THREE.Vector3(.5,.8,.2),new THREE.Color(.86,.74,1),fog);
+    } else if (hell) {
       const fog = new THREE.Color(.30, .055, .08);
       this.renderer.setClearColor(fog); R.setDaylight(.4);
       R.setAtmosphere(new THREE.Vector3(.2, .8, .2), new THREE.Color(1, .5, .3), fog);

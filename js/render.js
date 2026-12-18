@@ -9,12 +9,12 @@ const LAYER_SIZE = 128;
 
 // ---------------------------------------------------------------- shared uniforms and texture array
 const shared = {
-  daylight: { value: 1 }, sunDirection: { value: new THREE.Vector3(.4, .8, .3) }, sunTint: { value: new THREE.Color(1, 1, 1) },
+  realmTime: {value:0}, daylight: { value: 1 }, sunDirection: { value: new THREE.Vector3(.4, .8, .3) }, sunTint: { value: new THREE.Color(1, 1, 1) },
   fogColor: { value: new THREE.Color(135 / 255, 206 / 255, 235 / 255) }, fogRange: { value: new THREE.Vector2(40, 64) },
   ambientFloor: { value: .012 }, heldTorch: { value: 0 }, torchPos: { value: new THREE.Vector3() }, underwater: { value: 0 },
   atlas: { value: null },
   layerAlpha: { value: BC.TEXTURES.map((t, i) => i === 34 ? .74 : i === 16 ? .38 : i === 5 ? .7 : 1) },
-  layerEmission: { value: BC.TEXTURES.map((t, i) => i === 31 || i === 32 || i === 34 ? 1 : 0) }
+  layerEmission: { value: BC.TEXTURES.map((t, i) => i === 31 || i === 32 || [34,54,58,60].includes(i) ? 1 : 0) }
 };
 let atlasPack = -1;
 function buildAtlas() {
@@ -44,12 +44,18 @@ const VOXEL_FRAGMENT = `
 precision highp float; precision highp sampler2DArray;
 uniform sampler2DArray atlas;
 uniform float layerAlpha[${BC.TEXTURES.length}]; uniform float layerEmission[${BC.TEXTURES.length}];
-uniform float threshold, daylight, ambientFloor, underwater, heldTorch;
+uniform float realmTime, threshold, daylight, ambientFloor, underwater, heldTorch;
 uniform vec3 sunTint, fogColor, torchPos; uniform vec2 fogRange;
 in vec2 vUv; in vec2 vLight; in float vShade; in float vDist; in vec3 vWorld; flat in int vLayer;
 out vec4 outColor;
 void main() {
   vec4 tex = texture(atlas, vec3(vUv, float(vLayer)));
+  if (vLayer == 58 || vLayer == 34) {
+    vec2 p = vLayer == 58 ? vWorld.xz : vWorld.xy;
+    float wave = 0.5 + 0.5 * sin(p.x*3.0+realmTime*1.5+sin(p.y*4.0+realmTime));
+    tex.rgb += vec3(.12,.06,.23)*wave;
+  }
+  if (vLayer == 32) tex.rgb *= 0.9 + 0.1*sin(vWorld.x*2.0+vWorld.z*3.0+realmTime*2.4);
   tex.a *= layerAlpha[vLayer];
   if (tex.a < threshold) discard;
   float sky = pow(vLight.x, 1.5) * (0.045 + 0.955 * daylight);
@@ -189,9 +195,24 @@ function villagerModel(job) {
   part(m,'Arms',.76,.23,.26,0,1.04,.28,robe);
   part(m,'Belt',.65,.12,.46,0,.72,0,flat(0x432d24));
   for (const sign of [-1,1]) {
-    part(m,'Boot',.24,.32,.32,sign*.15,.16,0,flat(0x382a23));
+    part(m,sign<0?'Left boot':'Right boot',.24,.42,.32,sign*.15,.21,0,flat(0x382a23));
+    part(m,'Brow',.27,.065,.045,sign*.13,1.71,.29,flat(0x53311d));
+    part(m,'Hand',.14,.18,.13,sign*.095,1.04,.39,skin);
+    if(job===2)part(m,'Lens',.18,.12,.02,sign*.13,1.62,.29,flat(0xc3ebee));
+    if(job===1)part(m,'Strap',.08,.33,.06,sign*.17,1.15,.22,flat(0x522d22));
     part(m,'Eye',.085,.06,.025,sign*.13,1.62,.29,flat(0x193b30));
   }
+  if(job===3){
+    part(m,'Stole',.18,.81,.05,0,.92,.239,flat(0xe4b63e));
+    part(m,'Amulet',.16,.19,.05,0,1,.46,flat(0x43cf9e));
+  }
+  if(job===4){
+    part(m,'Apron',.46,.86,.04,0,.81,.24,flat(0xf0e3cb));
+    part(m,'Headband',.62,.12,.6,0,1.82,0,flat(0xf3eee2));
+  }
+  if(job===0)part(m,'Crown',.6,.19,.59,0,1.98,0,flat(0xba832d));
+  if(job===1)part(m,'Goggles',.62,.12,.58,0,1.82,0,flat(0x322c34));
+  if(job===2)part(m,'Scarf',.66,.14,.53,0,1.29,0,flat(0xbe4632));
   if(job===0) part(m,'Hat',.82,.12,.84,0,1.87,0,flat(0xe4bb54));
   if(job===1) part(m,'Apron',.46,.75,.04,0,.81,.24,flat(0x744431));
   if(job===2) part(m,'Cap',.62,.14,.59,0,1.86,0,flat(0xae3d36));
@@ -235,8 +256,130 @@ function fishModel() {
   }
   return n;
 }
+// The dragon, crystals and healing ray use the same positions as combat.
+class EndView {
+  constructor(parent) {
+    this.root=new THREE.Group();parent.add(this.root);
+    const dragon=this.dragon=new THREE.Group();this.root.add(dragon);
+    const body=flat(0x291937),horn=flat(0xb69bc5),glow=flat(0xff55e6);
+    part(dragon,'Chest',2.7,2.4,4.2,0,0,0,body);
+    part(dragon,'Neck',1.45,1.42,2.5,0,.24,2.7,body);
+    part(dragon,'Head',2,1.6,2,0,.52,4.15,body);
+    part(dragon,'Jaw',1.35,.67,1.1,0,.3,5.48,body);
+    this.wings=[];this.tail=[];
+    for(const side of [-1,1]){
+      part(dragon,'Eye',.39,.23,.17,side*.67,.83,5.15,glow);
+      part(dragon,'Horn',.28,1.25,.25,side*.64,1.54,3.54,horn).rotation.x=-.5;
+      for(const z of [-1.4,1.3]){
+        part(dragon,'Claw',.55,1.35,.8,side*1.1,-1.3,z,body);
+        part(dragon,'Talon',.5,.28,.8,side*1.1,-1.94,z+.27,horn);
+      }
+      const wing=new THREE.Group();dragon.add(wing);this.wings.push(wing);
+      wing.position.set(side,.8,1);
+      const membrane=flat(0x703781);
+      for(let j=0;j<7;j++){
+        part(wing,'Membrane',1.02,.12,4-j*.42,side*(j+.5),0,-1.9+j*.17,membrane);
+        part(wing,'Spar',1.06,.22,.21,side*(j+.5),0,.1-j*.04,horn);
+      }
+    }
+    let prev=dragon;
+    for(let i=0;i<7;i++){
+      const pivot=new THREE.Group();prev.add(pivot);pivot.position.z=i?-1:-2;
+      part(pivot,'Tail',1.24-i*.15,1.24-i*.15,1.1,0,0,-.5,body);
+      part(pivot,'Spine',.22,.55,.31,0,.72-i*.07,-.5,horn);
+      this.tail.push(pivot);prev=pivot;
+    }
+    this.crystals=BC.Realms.pillars.map(p=>{
+      const c=BC.Realms.crystal(p),m=new THREE.Group();
+      m.position.set(c.x,c.y,c.z);this.root.add(m);
+      part(m,'Core',1.12,1.12,1.12,0,0,0,glow);
+      const shell=flat(0xffdcfe);shell.wireframe=true;
+      part(m,'Shell',1.65,1.65,1.65,0,0,0,shell);return m;
+    });
+    this.beam=part(this.root,'Ray',.095,.095,1,0,0,0,flat(0xff6cfd));
+    const points=[],rng=new BC.Rng(671);
+    for(let i=0;i<1100;i++)points.push(rng.nextFloat()*190-95,rng.nextFloat()*130-40,rng.nextFloat()*190-95);
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+    this.stars=new THREE.Points(geometry,new THREE.PointsMaterial({color:0xab78e2,size:.15}));
+    this.root.add(this.stars);
+  }
+  update(w,x,z){
+    const t=w.boss.clock,m=this.dragon,d=BC.Realms.dragon(w);
+    this.stars.position.set(x,64,z);
+    m.visible=w.boss.hp>0 && Math.hypot(x-d.x,z-d.z)<66;
+    m.position.set(d.x,d.y,d.z);m.rotation.set(0,d.yaw,Math.sin(t*2)*.1);
+    tint(m,1,w.hurtFlash('dragon'));
+    this.wings.forEach((v,i)=>v.rotation.z=(i?1:-1)*(.24+.54*Math.sin(t*4)));
+    this.tail.forEach((v,i)=>v.rotation.y=.18*Math.sin(t*3-i*.53));
+    this.crystals.forEach((v,i)=>{
+      v.visible=m.visible&&!!(w.boss.crystals&(1<<i));
+      v.rotation.set(.74,t+i,.69);
+    });
+    const target=BC.Realms.tether(w,d);
+    this.beam.visible=m.visible&&target!==null;
+    if(this.beam.visible){
+      const c=this.crystals[target].position;
+      this.beam.position.copy(c).lerp(m.position,.5);
+      this.beam.lookAt(m.position);this.beam.scale.z=c.distanceTo(m.position);
+    }
+  }
+  close(){
+    this.root.traverse(o=>o.material?.dispose());
+    this.stars.geometry.dispose();
+  }
+}
+
 function hellMobModel(kind) {
   const n = new THREE.Group();
+  if(kind==='BLAZE'){
+    part(n,'Core',.76,.76,.76,0,.91,0,flat(0xff9827));
+    for(const side of [-1,1])part(n,'Eye',.16,.09,.04,side*.18,.95,.39,flat(0xfffec4));
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI*2/12;
+      part(n,'Flame',.15,.85,.15,Math.sin(a)*.67,.42+(i%3)*.36,Math.cos(a)*.67,flat(i%2?0xff6916:0xffe039));
+    }
+    return n;
+  }
+  if(kind==='SKELETON'){
+    const bone=flat(0x47424b),ash=flat(0x777079);
+    part(n,'Skull',.62,.59,.56,0,2.04,0,bone);
+    part(n,'Jaw',.43,.15,.44,0,1.77,.04,ash);
+    part(n,'Spine',.17,.89,.16,0,1.32,-.06,bone);
+    for(let i=0;i<4;i++)part(n,'Rib',.55,.085,.26,0,1.15+.15*i,0,ash);
+    for(const s of [-1,1]){
+      part(n,'Eye',.16,.11,.04,s*.15,2.05,.29,flat(0xff5d29));
+      part(n,s<0?'Left leg':'Right leg',.15,1,.15,s*.16,.5,0,bone);
+      part(n,'Arm',.14,.91,.15,s*.36,1.26,.14,bone).rotation.x=-.35;
+    }
+    part(n,'Hilt',.46,.1,.13,.36,.95,.4,bone);
+    part(n,'Sword',.18,1.1,.08,.36,1.36,.74,ash).rotation.x=.67;
+    return n;
+  }
+  if(kind==='PIGLIN'||kind==='WALKER'){
+    const tall=kind==='WALKER',h=tall?2.8:1.94,hide=flat(tall?0x261432:0xc57964);
+    part(n,'Head',.65,.63,.63,0,h-.32,0,hide);
+    part(n,'Torso',.58,.78,.34,0,h-1,0,flat(tall?0x160d23:0x643429));
+    for(const s of [-1,1]){
+      part(n,'Eye',.16,.06,.04,s*.18,h-.28,.32,flat(tall?0xff53f9:0xffff9a));
+      part(n,s<0?'Left leg':'Right leg',.19,h-1.37,.19,s*.16,(h-1.37)/2,0,hide);
+      part(n,'Arm',.14,h-1,.16,s*.37,h/2-.14,0,hide);
+      if(!tall)part(n,'Ear',.23,.25,.13,s*.38,h-.22,0,hide);
+    }
+    if(!tall){
+      for(const side of [-1,1]){
+        part(n,'Tusk',.065,.16,.08,.19*side,h-.46,.42,flat(0xffecc2));
+        part(n,'Nostril',.065,.07,.02,.085*side,h-.43,.47,flat(0x743c38));
+      }
+      part(n,'Belt',.61,.12,.38,0,.72,0,flat(0x291e25));
+      part(n,'Buckle',.16,.16,.04,0,.72,.21,flat(0xffcb32));
+      part(n,'Guard',.37,.1,.14,.44,.74,.15,flat(0xbb7728));
+      part(n,'Snout',.35,.2,.17,0,h-.44,.38,flat(0xeea391));
+      part(n,'Blade',.13,1,.12,.44,1,.35,flat(0xffc836)).rotation.x=.67;
+    }
+    return n;
+  }
+
   const tex = name => canvasTexture(BC.Textures.source(name), 'hell:' + name);
   const skin = textured(tex(kind === 'IMP' ? 'hell_stone.png' : 'hell_basalt.png'));
   const eyes = textured(tex('ember_crystal.png'), new THREE.Color(1, 1, .6)), horn = textured(tex('hell_soil.png'), new THREE.Color(.85, .7, .65));
@@ -329,6 +472,7 @@ class WorldView {
     this.workers = [];
     try { for (let i = 0; i < (options.workers || 2); i++) this.workers.push(this.makeWorker()); }
     catch (e) { this.workers = []; } // e.g. tests without Worker: build synchronously
+    this.startTerrainWorker();
     this.nextWorker = 0;
     this.trees = [];
     world.onTreeFall = (x, y, z, blocks, angle) => {
@@ -350,14 +494,67 @@ class WorldView {
     this.maxPending = 2 * Math.max(1, this.workers.length);
     buildAtlas(); voxelMaterials();
   }
+  // Visual streaming can wait for terrain. Physics still has synchronous access
+  // to the same generator on a teleport or if workers are unavailable.
+  startTerrainWorker(){
+    const w=this.world;
+    if(!w.features||!this.workers.length||location.protocol==='file:')return;
+    const urls=['core','terrain','villages','realms'].map(f=>new URL('js/'+f+'.js',document.baseURI).href);
+    const code=`
+      importScripts(...${JSON.stringify(urls)});
+      onmessage=({data})=>{
+        const {seed,width,depth,features,dimension,ox,oz,key}=data;
+        const r=new BC.Region(seed,ox,oz,width,depth,features,dimension);
+        BC.Villages.apply(data,r);
+        BC.Realms.stronghold(data,r);
+        postMessage({key,r},[r.blocks.buffer,r.ground.buffer]);
+      };`;
+    const url=URL.createObjectURL(new Blob([code],{type:'application/javascript'}));
+    try{
+      this.terrain=new Worker(url);
+      this.loadingRegions=new Set();
+      this.terrain.onerror=()=>{this.terrain.terminate();this.terrain=null;this.loadingRegions.clear();};
+      this.terrain.onmessage=({data:{key,r}})=>{
+        this.loadingRegions.delete(key);
+        if(!w.regions.has(key))w.cacheRegion(key,Object.setPrototypeOf(r,BC.Region.prototype));
+      };
+    }catch{this.terrain=null;}
+    finally{URL.revokeObjectURL(url);}
+  }
+  terrainReady(k){
+    if(!this.terrain)return true;
+    const w=this.world,R=BC.REGION,H=BC.Mesher.HALO;
+    const x=Math.floor(k/w.chunksZ)*BC.CHUNK,z=k%w.chunksZ*BC.CHUNK;
+    let ready=true;
+    for(let ox=Math.max(0,Math.floor((x-H)/R)*R);ox<Math.min(w.width,x+BC.CHUNK+H);ox+=R)
+      for(let oz=Math.max(0,Math.floor((z-H)/R)*R);oz<Math.min(w.depth,z+BC.CHUNK+H);oz+=R){
+        if(w.hasRegion(ox,oz))continue;
+        ready=false;
+        const key=ox/R*100+oz/R;
+        if(this.loadingRegions.size>=3||this.loadingRegions.has(key))continue;
+        this.loadingRegions.add(key);
+        const {seed,width,depth,features,dimension,portals,villages,hasHall,hallOffset,hallY,legacyHall}=w;
+        this.terrain.postMessage({seed,width,depth,features,dimension,portals,villages,hasHall,hallOffset,hallY,legacyHall,ox,oz,key});
+      }
+    return ready;
+  }
   makeWorker() {
     const w = BC.createMesherWorker();
     w.onmessage = e => this.completed.push(e.data);
+    w.onerror = () => {
+      // Retry unfinished meshes locally if the browser shuts down a worker.
+      for(const worker of this.workers)worker.terminate();
+      this.workers=[];this.pending.clear();this.completed.length=0;
+      this.maxPending=1;
+    };
     return w;
   }
   key(cx, cz) { return cx * this.world.chunksZ + cz; }
   valid(cx, cz) { return cx >= 0 && cz >= 0 && cx < this.world.chunksX && cz < this.world.chunksZ; }
   loadedCount() { return this.chunks.size; }
+  loadedAt(x,z){
+    return this.chunks.has(this.key(Math.floor(x/BC.CHUNK),Math.floor(z/BC.CHUNK)));
+  }
   ready(x, z) {
     const cx = (x / BC.CHUNK) | 0, cz = (z / BC.CHUNK) | 0;
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++)
@@ -375,6 +572,7 @@ class WorldView {
   }
   update(x, z, radius, frameBudget = 2) {
     const cx = (x / BC.CHUNK) | 0, cz = (z / BC.CHUNK) | 0, W = this.world.chunksZ;
+    this.viewDistance=(radius+1)*BC.CHUNK;
     const nearest = [];
     for (let dx = -radius; dx <= radius; dx++) for (let dz = -radius; dz <= radius; dz++)
       if (this.valid(cx + dx, cz + dz)) nearest.push(this.key(cx + dx, cz + dz));
@@ -391,10 +589,13 @@ class WorldView {
         if (this.versions.get(result.key) === result.version) this.dirty.delete(result.key);
       }
     }
+    const deadline=performance.now()+3;
     for (const k of nearest) {
       if (this.pending.size >= this.maxPending) break;
       if (this.pending.has(k) || (this.chunks.has(k) && !this.dirty.has(k))) continue;
+      if(!this.terrainReady(k))continue;
       this.request(k);
+      if(!this.workers.length||performance.now()>=deadline)break;
     }
     const near = radius * 16 - 12, far = radius * 16;
     shared.fogRange.value.set(near, far);
@@ -432,6 +633,8 @@ class WorldView {
     if (w.dimension === 'HELL_FOREST') return .8;
     let exposed = true;
     const bx = Math.floor(x), bz = Math.floor(z);
+    // Lighting an entity must never load terrain outside the streaming cache.
+    if(!w.hasRegion(bx,bz))return .7;
     for (let by = Math.floor(y + 1); by < BC.HEIGHT && exposed; by++) if (BC.BLOCKS_LIGHT[w.get(bx, by, bz)]) exposed = false;
     const day = shared.daylight.value;
     let light = (exposed ? 1 : .35) * (.045 + .955 * day);
@@ -454,29 +657,72 @@ class WorldView {
       }
     }
   }
+  // One instanced draw for all visible rotating gears. No terrain rebuilds.
+  updateFactory(dt,px,pz){
+    const system=this.world.industry;
+    if(!system.enabled||!system.nodes.size){if(this.rotors)this.rotors.count=0;return;}
+    if(!this.rotors){
+      const texture=canvasTexture(BC.Textures.source('gear.png'),'factoryRotor');
+      this.rotors=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),
+        new THREE.MeshBasicMaterial({map:texture,alphaTest:.5}),128);
+      this.rotors.frustumCulled=false;this.entities.add(this.rotors);
+      this.rotorPose=new THREE.Object3D();this.rotorAngle=0;
+    }
+    this.rotorAngle=(this.rotorAngle+dt*2.6)%(Math.PI*2);
+    let count=0;
+    const pose=this.rotorPose;
+    for(const m of system.nodes.values()){
+      if(!m.active||Math.abs(m.x-px)>28||Math.abs(m.z-pz)>28||!this.loadedAt(m.x,m.z))continue;
+      if(m.type!=='WATER_WHEEL'&&m.type!=='CRUSHER')continue;
+      for(const [x,z] of [[Math.sign(px-m.x-.5),0],[0,Math.sign(pz-m.z-.5)]]){
+        if(!x&&!z||count>=128)continue;
+        if(BC.SOLID[this.world.get(m.x+x,m.y,m.z+z)])continue;
+        pose.position.set(m.x+.5+x*.504,m.y+.5,m.z+.5+z*.504);
+        pose.rotation.set(0,Math.atan2(x,z),this.rotorAngle*(m.type==='CRUSHER'?-2:1),'YXZ');
+        pose.scale.setScalar(m.type==='CRUSHER'?.47:.73);
+        pose.updateMatrix();
+        this.rotors.setMatrixAt(count++,pose.matrix);
+      }
+    }
+    this.rotors.count=count;
+    if(count)this.rotors.instanceMatrix.needsUpdate=true;
+  }
   updateEntities(dt, px, pz) {
+    this.updateFactory(dt,px,pz);
     this.updateTrees(dt);
+    if(this.world.boss){
+      this.endView ||= new EndView(this.entities);this.endView.update(this.world,px,pz);
+    }
     const w = this.world;
     if (!this.torchClock || (this.torchClock -= dt) <= 0) { this.torches = w.torchesNear(px, pz, 48, 12); this.torchClock = .5; }
+    const visible=m=>Math.abs(m.x-px)<this.viewDistance&&Math.abs(m.z-pz)<this.viewDistance&&
+      this.loadedAt(m.x,m.z);
+    const remove=m=>{this.entities.remove(m);m.traverse(o=>o.material?.dispose());};
     const sync = (list, models, factory) => {
       while (models.length < list.length) { const m = factory(); models.push(m); this.entities.add(m); }
-      while (models.length > list.length) this.entities.remove(models.pop());
+      while (models.length > list.length) remove(models.pop());
     };
-    const nearby = w.residents.filter(v=>Math.hypot(v.x-px,v.z-pz)<40);
-    for (const [v,m] of this.traders) if (!nearby.includes(v)) {
+    const nearby = w.residents.filter(visible);
+    for (const [v,m] of this.traders) if (!nearby.some(a=>a.id===v)) {
       this.entities.remove(m); m.traverse(o=>o.material?.dispose()); this.traders.delete(v);
     }
     for (const v of nearby) {
-      if (!this.traders.has(v)) {
-        const m = villagerModel(v.job); this.traders.set(v,m); this.entities.add(m);
+      if (!this.traders.has(v.id)) {
+        const m = villagerModel(v.job); this.traders.set(v.id,m); this.entities.add(m);
       }
-      const m = this.traders.get(v);
-      m.position.set(v.x,v.y+(v.walking ? .05*Math.abs(Math.sin(v.z*7)) : 0),v.z);
-      m.rotation.y = v.walking ? (v.dir>0 ? 0 : Math.PI) : Math.atan2(px-v.x,pz-v.z);
-      tint(m,this.brightness(v.x,v.y,v.z),false);
+      const m = this.traders.get(v.id);
+      const step=v.walking?Math.sin(v.stride):0;
+      m.position.set(v.x,v.y+.045*Math.abs(step),v.z);
+      m.rotation.y=v.heading;
+      for(const side of [-1,1]){
+        const foot=m.getObjectByName(side<0?'Left boot':'Right boot');
+        foot.rotation.x=side*step*.55;foot.position.z=-side*step*.12;
+      }
+      tint(m,this.brightness(v.x,v.y,v.z),w.hurtFlash(v.id));
     }
-    sync(w.sheep, this.sheepModels, sheepModel);
-    w.sheep.forEach((s, i) => {
+    const flock=w.sheep.filter(visible);
+    sync(flock, this.sheepModels, sheepModel);
+    flock.forEach((s, i) => {
       const m = this.sheepModels[i]; m.position.set(s.x, s.y, s.z); m.rotation.set(0, -Math.atan2(s.dz, s.dx), 0);
       tint(m, this.brightness(s.x, s.y, s.z), w.hurtFlash(s.id));
     });
@@ -487,15 +733,24 @@ class WorldView {
       const stride = Math.sin((z.x + z.z) * 5) * .45;
       m.getObjectByName('Left leg').rotation.x = stride; m.getObjectByName('Right leg').rotation.x = -stride;
     });
-    sync(w.fish, this.fishModels, fishModel);
-    w.fish.forEach((f, i) => { const m = this.fishModels[i]; m.position.set(f.x, f.y, f.z); m.rotation.set(0, Math.atan2(f.dx, f.dz), 0); tint(m, this.brightness(f.x, f.y, f.z), false); });
+    const fish=w.fish.filter(visible);
+    sync(fish, this.fishModels, fishModel);
+    fish.forEach((f, i) => { const m = this.fishModels[i]; m.position.set(f.x, f.y, f.z); m.rotation.set(0, Math.atan2(f.dx, f.dz), 0); tint(m, this.brightness(f.x, f.y, f.z), false); });
     // Hell creatures
     const alive = new Set();
     for (const mob of w.hellMobs) {
+      if(!visible(mob))continue;
       alive.add(mob.id);
       let m = this.hellModels.get(mob.id);
       if (!m) { m = hellMobModel(mob.kind); this.hellModels.set(mob.id, m); this.entities.add(m); }
       m.position.set(mob.x, mob.y, mob.z); m.rotation.set(0, mob.heading, 0);
+      if(mob.kind==='BLAZE'){
+        m.position.y+=Math.sin(w.gameClock*3)*.18;
+        for(const [i,rod] of m.children.slice(3).entries()){
+          const band=i%3,a=w.gameClock*(band===1?-2:1.6)+i*Math.PI/6,r=.56+band*.12;
+          rod.position.set(Math.sin(a)*r,.27+band*.51+Math.sin(a*2)*.12,Math.cos(a)*r);
+        }
+      }
       tint(m, 1, w.hurtFlash(mob.id));
       const stride = Math.sin((mob.x + mob.z) * 6) * .55;
       for (const name of ['Left leg', 'Right leg', 'Rear left', 'Rear right']) {
@@ -506,12 +761,16 @@ class WorldView {
         m.getObjectByName('Left wing').rotation.set(0, flap, .3); m.getObjectByName('Right wing').rotation.set(0, -flap, -.3);
       }
     }
-    for (const [id, m] of this.hellModels) if (!alive.has(id)) { this.entities.remove(m); this.hellModels.delete(id); }
+    for (const [id, m] of this.hellModels) if (!alive.has(id)) { remove(m); this.hellModels.delete(id); }
     this.updateMods();
     // Drops: billboards; the pool is reused frame to frame.
-    const drops = w.drops;
+    const drops=w.drops.filter(visible);
+    if(w.industry.enabled)for(const m of w.industry.nodes.values()){
+      if(m.type==='CONVEYOR'&&(m.input.item||m.output.item)&&visible(m))drops.push(w.industry.beltItem(m));
+    }
+    for(const p of w.throws)drops.push({item:p.item,x:p.x-.5,y:p.y-.23,z:p.z-.5});
     while (this.dropSprites.length < drops.length) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true })); s.center.set(.5, 0); this.dropSprites.push(s); this.entities.add(s); }
-    while (this.dropSprites.length > drops.length) this.entities.remove(this.dropSprites.pop());
+    while (this.dropSprites.length > drops.length) {const s=this.dropSprites.pop();this.entities.remove(s);s.material.dispose();}
     drops.forEach((d, i) => {
       const s = this.dropSprites[i], texture = BC.item(d.item).texture, size = d.item === 'STICK' ? .65 : .42;
       if (s.userData.texture !== texture + BC.Textures.pack) {
@@ -551,13 +810,21 @@ class WorldView {
     }
     while (this.arrows.children.length > state.projectiles.length) this.arrows.remove(this.arrows.children[this.arrows.children.length - 1]);
     state.projectiles.forEach((p, i) => {
-      const a = this.arrows.children[i]; a.position.set(p.position.x, p.position.y, p.position.z);
+      const a = this.arrows.children[i];
+      const fire=this.world.hellMobs.some(m=>m.id===p.source&&m.kind==='BLAZE');
+      a.children[0].material.color.setHex(fire?0xff6505:0xaa8050);
+      a.children[1].material.color.setHex(fire?0xffe54a:0xd9d9cc);
+      a.scale.set(fire?6:1,fire?6:1,1);
+      a.position.set(p.position.x, p.position.y, p.position.z);
       a.lookAt(p.position.x + p.velocity.x, p.position.y + p.velocity.y, p.position.z + p.velocity.z);
     });
   }
   close() {
+    if(this.rotors){this.rotors.geometry.dispose();this.rotors.material.dispose();this.rotors.dispose();}
+    this.terrain?.terminate();
     this.unsubscribe();
     this.world.onTreeFall = null;
+    this.endView?.close();
     this.updateTrees(1);
     for (const w of this.workers) w.terminate();
     for (const chunk of this.chunks.values()) this.disposeChunk(chunk);
@@ -673,7 +940,7 @@ class LoadingPanorama {
     const absent = new BC.Player(); absent.position = { x: 1, y: 40, z: 1 };
     let index = 0;
     for (let block = 1; block < BC.BLOCK_COUNT; block++) {
-      if (block === B.DOOR_TOP || block === B.BED_HEAD || block === B.ROTATOR) continue;
+      if (BC.Industry.machine(block) || block === B.DOOR_TOP || block === B.BED_HEAD || block === B.ROTATOR) continue;
       const row = (index / 11) | 0, col = index % 11, x = 26 + col * 3, z = 43 - row * 4, y = 13 + row * 2; index++;
       if (block === B.DOOR) w.placeDoor(x, y, z, 0, absent);
       else if (block === B.BED) w.placeBed(x, y, z, 0, absent);

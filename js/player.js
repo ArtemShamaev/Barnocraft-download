@@ -155,7 +155,8 @@ class Player {
       p.x = Math.max(HALF_WIDTH, Math.min(world.width - HALF_WIDTH, p.x));
       p.z = Math.max(HALF_WIDTH, Math.min(world.depth - HALF_WIDTH, p.z));
     }
-    if (p.y < -20) this.respawn(world);
+    if(world.dimension==='END' && p.y<12) this.damage(20);
+    else if (p.y < -20) this.respawn(world);
   }
   moveHorizontal(world, axis, amount) {
     if (amount === 0) return;
@@ -222,6 +223,7 @@ class Player {
     if (this.respawnX >= 0 && world.validBedSpawn(this.respawnX, this.respawnY, this.respawnZ)) {
       p.x = this.respawnX; p.y = this.respawnY; p.z = this.respawnZ; return;
     }
+    if(world.dimension==='END'){Object.assign(p,BC.Realms.endArrival(world));return;}
     if (world.dimension === 'HELL_FOREST') { Object.assign(p, BC.Portal.safeExit(world, world.portals[0])); return; }
     p.x = world.width / 2 + .5; p.y = BC.HEIGHT + 1; p.z = world.depth / 2 + .5;
     for (let y = BC.HEIGHT - 1; y >= 0; y--)

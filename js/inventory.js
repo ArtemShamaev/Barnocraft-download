@@ -72,6 +72,34 @@ recipe('BUCKET',1,['I I',' I '],{I:'IRON_INGOT'});
 recipe('STAIRS',4,['P  ','PP ','PPP'],{P:'PLANK'});
 recipe('LANTERN',1,['TGI'],{T:'TORCH',G:'GLASS',I:'IRON_INGOT'});
 
+recipe('FLINT',1,['G'],{G:'GRAVEL'});
+recipe('IGNITER',1,['I ',' F'],{I:'IRON_INGOT',F:'FLINT'});
+recipe('BLAZE_POWDER',2,['R'],{R:'BLAZE_ROD'});
+recipe('ENDER_EYE',1,['P','B'],{P:'ENDER_PEARL',B:'BLAZE_POWDER'});
+
+for(const [block,unit] of [['GOLD_BLOCK','GOLD_INGOT'],['IRON_BLOCK','IRON_INGOT'],
+    ['COAL_BLOCK','COAL'],['DIAMOND_BLOCK','DIAMOND'],['EMERALD_BLOCK','EMERALD']]){
+  recipe(block,1,['MMM','MMM','MMM'],{M:unit});
+  recipe(unit,9,['B'],{B:block});
+}
+recipe('POLISHED_BLACKSTONE',4,['BB','BB'],{B:'BLACKSTONE'});
+recipe('BLACKSTONE_BRICKS',4,['PP','PP'],{P:'POLISHED_BLACKSTONE'});
+recipe('CHISELED_BLACKSTONE',2,['P','P'],{P:'POLISHED_BLACKSTONE'});
+recipe('GILDED_BLACKSTONE',4,[' B ','BGB',' B '],{B:'BLACKSTONE',G:'GOLD_INGOT'});
+
+// Механика. The first machines need only base-game resources.
+const parts={I:'IRON_INGOT',P:'PLANK',S:'STICK',G:'GEAR',F:'FURNACE',C:'POWER_CABLE',
+  B:'COBBLE',X:'IRON_PLATE',A:'GOLD_PLATE',L:'GLASS',K:'COAL'};
+recipe('GEAR',2,[' I ','ISI',' I '],parts);
+recipe('POWER_CABLE',8,['III'],parts);
+recipe('GENERATOR',1,['IGI','IFI','ICI'],parts);
+recipe('WATER_WHEEL',1,['PPP','PGP','PCP'],parts);
+recipe('CRUSHER',1,['B B','GIG','BCB'],parts);
+recipe('ELECTRIC_FURNACE',1,['ICI','LFL','ICI'],parts);
+recipe('METAL_PRESS',1,['III',' G ','BCB'],parts);
+recipe('CONVEYOR',4,['PPP','GCG'],parts);
+recipe('BATTERY',1,['XCX','AKA','XCX'],parts);
+
 function matchPattern(grid) {
   const n = Math.sqrt(grid.length);
   let left = n, right = -1, top = n, bottom = -1;
@@ -80,7 +108,7 @@ function matchPattern(grid) {
     left = Math.min(left,x); right = Math.max(right,x);
     top = Math.min(top,y); bottom = Math.max(bottom,y);
   }
-  return book.find(({pattern}) => pattern.length === bottom-top+1 && pattern[0].length === right-left+1 &&
+  return book.find(({pattern,result}) => BC.Industry.available(result) && pattern.length === bottom-top+1 && pattern[0].length === right-left+1 &&
     [false,true].some(mirror => pattern.every((row,y) => row.every((id,x) =>
       grid[(top+y)*n + (mirror ? right-x : left+x)].item === id))));
 }
@@ -93,7 +121,7 @@ class Inventory {
   }
   setCreative(v) { this.creative = !!v; }
   creativePick(index, item) {
-    if (!this.creative || index < 0 || index >= HOTBAR_SIZE || !item || BC.item(item).retired()) return;
+    if (!this.creative || index < 0 || index >= HOTBAR_SIZE || !item || !BC.Industry.available(item) || BC.item(item).retired()) return;
     this.slots[index] = makeSlot(item, limit(item));
   }
   snapshot() { return { slots: this.slots.map(s => ({ ...s })), craft: this.craft.map(s => ({ ...s })) }; }
@@ -231,6 +259,7 @@ class Inventory {
   }
   fillRecipe(index) {
     const r = book[index], n = Math.sqrt(this.craft.length);
+    if (r && !BC.Industry.available(r.result)) return 'Включите мод «Механика»';
     if (!r || r.size > n) return 'Нужен верстак';
     const trial = new Inventory();
     trial.restore(this.snapshot());

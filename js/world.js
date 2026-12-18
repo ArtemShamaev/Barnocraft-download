@@ -74,7 +74,7 @@ class World {
     this.seed = seed >>> 0; this.dimension = dimension;
     this.width = options.width || BC.WIDTH; this.depth = options.depth || BC.DEPTH;
     this.features = options.features !== false;
-    this.portals = this.features ? BC.Portal.sites(this.seed, this.width, this.depth) : [];
+    this.portals = this.features && dimension !== 'END' ? BC.Portal.sites(this.seed, this.width, this.depth) : [];
     this.edits = new Map(); this.chunkEdits = new Map();
     this.rotations = new Map(); this.doors = new Map();
     this.stonecutters = new Map(); this.furnaces = new Map(); this.chests = new Map();
@@ -89,9 +89,13 @@ class World {
     this.listeners = [];
     this.water = new WaterSimulation(this);
     this.mods = new BC.ModWorld(this);
+    this.industry = new BC.Industry(this);
+    BC.Realms.init(this);
+    if(this.features && !options.restoring) BC.Realms.stock(this);
     if (this.features && dimension === 'SURFACE' && !options.restoring) {
       this.generateRuins();
       BC.Villages.generate(this); this.residents = BC.Villages.residents(this.villages);
+      BC.Realms.chooseHall(this); BC.Realms.stock(this);
       this.spawnSheepNear({ x: this.width / 2, y: 0, z: this.depth / 2 }, 24, new BC.Rng(BC.salts(this.seed).sheep), 12, 56);
     }
   }
@@ -145,7 +149,17 @@ class World {
     return [x, (v - x) / this.width, z];
   }
   groundHeight(x, z) {
-    for (const s of this.villages) if (Math.abs(x-s.x)<=13 && Math.abs(z-s.z)<=13) return s.y;
+    if(this.dimension==='HELL_FOREST' && this.portals.length){
+      const s=this.portals[0],i=x-s.x,j=z-s.z;
+      if((Math.abs(i)<=2&&j>=0&&j<=39)||(Math.abs(j)<=2&&i>=0&&i<=39)||
+        (Math.abs(i)<=9&&j>=21&&j<=39)||(Math.abs(j)<=9&&i>=21&&i<=39))
+        return BC.Portal.floor(s,this.seed,this.dimension);
+    }
+    if(this.dimension==='END')return BC.Realms.endHeight(this.seed,x,z);
+    for (const s of this.villages) {
+      const [rx,rz]=BC.Villages.extent(s);
+      if(Math.abs(x-s.x)<=rx && Math.abs(z-s.z)<=rz)return s.y;
+    }
     return this.dimension === 'HELL_FOREST' ? BC.HellTerrain.height(this.seed, x, z) : this.features ? BC.Terrain.height(this.seed, x, z) : 5;
   }
   desert(x, z) { return this.dimension === 'SURFACE' && this.features && BC.Terrain.desert(this.seed, x, z); }
@@ -158,13 +172,19 @@ class World {
     else {
       result = new BC.Region(this.seed, rx * R, rz * R, this.width, this.depth, this.features, this.dimension);
       BC.Villages.apply(this, result);
-      this.regions.set(key, result);
-      if (this.regions.size > BC.REGION_CACHE_LIMIT) {
-        const oldest = this.regions.keys().next().value; this.regions.delete(oldest);
-      }
+      BC.Realms.stronghold(this,result);
+      this.cacheRegion(key,result);
     }
     this.lastRegionKey = key; this.lastRegion = result;
     return result;
+  }
+  cacheRegion(key,result){
+    this.regions.set(key,result);
+    if(this.regions.size>BC.REGION_CACHE_LIMIT){
+      const oldest=this.regions.keys().next().value;
+      this.regions.delete(oldest);
+      if(oldest===this.lastRegionKey)this.lastRegionKey=-1;
+    }
   }
   hasRegion(x, z) { return this.regions.has(((x / R) | 0) * 100 + ((z / R) | 0)); }
   natural(x, y, z) { return this.region(x, z).blocks[(y * R + x % R) * R + z % R]; }
@@ -184,14 +204,17 @@ class World {
     this.edits.set(key, block);
   }
   write(x, y, z, block) {
+    this.industry.changed(x,y,z,block);
     this.putEdit(this.key(x, y, z), x, z, block); this.water.changed(x, y, z); this.notify(x, z);
   }
   set(x, y, z, block) {
+    if (BC.Industry.machine(block) && !this.industry.enabled) return false;
     if (!this.inside(x, y, z) || Block.immutable(block) || Block.immutable(this.get(x, y, z)) || Block.door(block)
         || block === B.ROTATOR || this.get(x, y, z) === block) return false;
     const old = this.get(x, y, z), k = this.key(x, y, z);
     if (old === B.STONECUTTER) this.stonecutters.delete(k);
     if (old === B.FURNACE) { this.furnaces.delete(k); this.furnaceFuel.delete(k); this.furnaceProgress.delete(k); }
+    if(old===B.OBSIDIAN && this.links.length)BC.Realms.extinguish(this,x,y,z);
     if (old === B.CHEST) {
       const chest = this.chests.get(k); this.chests.delete(k);
       if (chest) for (const s of chest.slots) if (s.item) this.dropStack(s, x, y, z);
@@ -474,6 +497,7 @@ class World {
   createDeathChest(inventory, position) {
     let cx = Math.max(1, Math.min(this.width - 2, Math.floor(position.x)));
     let cz = Math.max(1, Math.min(this.depth - 2, Math.floor(position.z)));
+    if(this.dimension==='END' && this.groundHeight(cx,cz)<0){cx=BC.WIDTH/2;cz=BC.DEPTH/2+34;}
     const cy = this.groundHeight(cx, cz) + 1; let found = false;
     for (let radius = 0; radius < 8 && !found; radius++) for (let dx = -radius; dx <= radius && !found; dx++) for (let dz = -radius; dz <= radius && !found; dz++) {
       const x = cx + dx, z = cz + dz;
@@ -512,6 +536,7 @@ class World {
   }
   /** Fixed: furnaces process from the game tick even while their screen is closed. */
   updateFurnaces(tpf) {
+    this.industry.tick(tpf);
     for (const location of Array.from(this.furnaces.keys())) {
       const [x, y, z] = this.unkey(location);
       const state = this.furnaceAt(x, y, z); if (!state) { this.furnaces.delete(location); continue; }
@@ -841,7 +866,12 @@ class World {
   mobFits(x, y, z) {
     if (x < .32 || x >= this.width - .32 || z < .32 || z >= this.depth - .32 || y < 0) return false;
     for (let bx = Math.floor(x - .31); bx <= Math.floor(x + .31); bx++) for (let bz = Math.floor(z - .31); bz <= Math.floor(z + .31); bz++)
-      for (let by = Math.floor(y + .001); by <= Math.floor(y + 1.74); by++) if (SOLID[this.get(bx, by, bz)]) return false;
+      for (let by = Math.floor(y + .001); by <= Math.floor(y + 1.74); by++) {
+        const block=this.get(bx,by,bz);
+        if(!SOLID[block])continue;
+        const door=Block.door(block)&&this.doorAt(bx,by,bz);
+        if(!door||BC.Door.bounds(door).intersects(x-.31,y,z-.31,x+.31,y+1.74,z+.31))return false;
+      }
     return true;
   }
   attackZombie(origin, direction, reach, damage = 1) {
@@ -867,13 +897,16 @@ class World {
 
   // ------------------------------------------------------------ hell forest creatures
   updateHellMobs(dt, players) {
+    if(this.dimension==='SURFACE'||!players.length)return;
+    BC.Realms.guards(this,Math.min(.1,dt),players);
+    if(this.dimension==='END')return BC.Realms.tickEnd(this,dt,players);
     if (this.dimension !== 'HELL_FOREST' || !players.length) return;
     const far = m => players.every(p => (m.x - p.position.x) ** 2 + (m.z - p.position.z) ** 2 > 80 * 80);
-    this.hellMobs = this.hellMobs.filter(m => !far(m)).slice(0, 4);
+    this.hellMobs = this.hellMobs.filter(m => BC.Realms.sentries[m.kind] || !far(m)).slice(0, 8);
     this.hellSpawnClock -= Math.max(0, dt);
     if (this.hellSpawnClock <= 0) {
       this.hellSpawnClock = 25;
-      if (this.hellMobs.length < 4) {
+      if (this.hellMobs.filter(m=>!BC.Realms.sentries[m.kind]).length < 4) {
         const player = players[Math.floor(Math.random() * players.length)];
         for (let attempt = 0; attempt < 8; attempt++) {
           const angle = Math.random() * Math.PI * 2, radius = 24 + Math.floor(Math.random() * 13);
@@ -891,18 +924,20 @@ class World {
       }
     }
     for (const mob of this.hellMobs) {
+      if(BC.Realms.sentries[mob.kind])continue;
       let nearest = players[0], best = Infinity;
       for (const p of players) { const d = dist2(p.position, mob); if (d < best) { best = d; nearest = p; } }
       BC.HellMob.tick(mob, this, Math.min(dt, .1), nearest);
     }
   }
-  attackHellMob(origin, direction, reach, inventory, damage = 2) {
+  attackHellMob(origin, direction, reach, inventory, damage = 2, attacker=null) {
+    if(BC.Realms.strike(this,origin,norm(direction),reach,damage,attacker))return true;
     const d = norm(direction), wall = this.raycast(origin, d, reach);
     const limit = wall ? len(sub({ x: wall.x + .5, y: wall.y + .5, z: wall.z + .5 }, origin)) : reach;
     let found = -1, best = limit;
     this.hellMobs.forEach((mob, i) => {
       const r = mob.kind === 'IMP' ? .35 : .55;
-      const hit = new BC.Bounds(mob.x - r, mob.y, mob.z - r, mob.x + r, mob.y + 1.2, mob.z + r).ray(origin, d, reach);
+      const hit = new BC.Bounds(mob.x - r, mob.y, mob.z - r, mob.x + r, mob.y + (mob.kind==='WALKER'?2.8:mob.kind==='SKELETON'?2.35:BC.Realms.sentries[mob.kind]?1.94:1.2), mob.z + r).ray(origin, d, reach);
       if (hit && hit.distance < best) { best = hit.distance; found = i; }
     });
     if (found < 0) return false;
@@ -910,7 +945,7 @@ class World {
     mob.health -= Math.max(2, damage); this.flashHurt(mob.id);
     if (mob.health <= 0) {
       this.hellMobs.splice(found, 1);
-      const loot = mob.kind === 'IMP' ? 'EMBER_CRYSTAL' : 'COAL';
+      const loot = BC.Realms.sentries[mob.kind]?.[0] || (mob.kind === 'IMP' ? 'EMBER_CRYSTAL' : 'COAL');
       // Fixed: loot that does not fit drops instead of vanishing.
       const left = inventory ? inventory.add(loot, 2) : 2;
       if (left > 0) this.drop(loot, left, mob.x, mob.y, mob.z);
@@ -964,8 +999,11 @@ class World {
     for (const [k, b] of this.edits) (editsByBlock[BC.BLOCK_NAMES[b]] = editsByBlock[BC.BLOCK_NAMES[b]] || []).push(k);
     const slotsOut = s => s.item ? { item: s.item, count: s.count, durability: s.durability || 0 } : null;
     return {
+      industry:this.industry.snapshot(),
+      hallY:this.hallY,hallOffset:this.hallOffset,links:this.links.map(a=>({...a})),
+      boss: this.boss ? {...this.boss} : undefined, realmVersion: this.legacyHall?1:2,
       seed: this.seed, dimension: this.dimension, dayTime: this.dayTime, goal: this.goal, keepInventory: this.keepInventory,
-      villages: this.villages, edits: editsByBlock, placedTorches: true, fallingSand: [...this.fallingSand],
+      villages: this.villages, residents:this.residents.map(v=>({...v})), edits: editsByBlock, placedTorches: true, fallingSand: [...this.fallingSand],
       rotations: Array.from(this.rotations),
       doors: Array.from(this.doors.values()).map(d => ({ ...d })),
       stonecutters: Array.from(this.stonecutters, ([k, s]) => [k, { coal: slotsOut(s.coal), stone: slotsOut(s.stone), output: slotsOut(s.output), recipe: s.recipe }]),
@@ -1011,6 +1049,7 @@ class World {
     this.edits = new Map(); this.chunkEdits = new Map();
     this.fallingSand = new Set((saved.fallingSand || []).filter(keyOk));
     for (const [k, b] of edits) { const [x, , z] = this.unkey(k); this.putEdit(k, x, z, b); }
+    this.links=(saved.links||[]).filter(a=>a && typeof a.id==='string' && [a.x,a.y,a.z].every(Number.isInteger) && this.inside(a.x,a.y,a.z) && this.inside(a.x+(a.side?0:3),a.y+4,a.z+(a.side?3:0)));
     this.rotations = new Map();
     for (const [k, r] of saved.rotations || []) {
       const b = edits.get(k);
@@ -1042,6 +1081,12 @@ class World {
       if (edits.get(k) !== B.CHEST || !Array.isArray(c.slots) || c.slots.length !== 27) throw new Error('Повреждённый сундук');
       this.chests.set(k, { slots: c.slots.map(slotIn), deathCache: !!c.deathCache, opened: !!c.opened, ruin: !!c.ruin });
     }
+    if(this.dimension==='END' && saved.boss){
+      const {hp,clock,crystals,cooldown}=saved.boss;
+      if(![hp,clock,crystals,cooldown].every(Number.isFinite))throw Error('Повреждены данные Энда');
+      this.boss={hp:BC.clamp(hp,0,160),clock:Math.max(0,clock),crystals:crystals&1023,cooldown:BC.clamp(cooldown,0,2)};
+    }
+    if(fresh && !saved.realmVersion && this.features)BC.Realms.stock(this);
     this.water.levels = new Map();
     for (const [k, l] of saved.water || []) if (edits.get(k) === B.WATER && l >= 1 && l <= 7) this.water.levels.set(k, l);
     const finite = (...v) => v.every(Number.isFinite);
@@ -1049,7 +1094,7 @@ class World {
       .map(s => ({ x: s.x, y: s.y, z: s.z, health: Math.min(3, s.health), dx: s.dx, dz: s.dz, flee: Math.min(4, s.flee || 0), id: s.id || 'sheep:' + BC.uuid() }));
     this.zombies = (saved.zombies || []).filter(z => finite(z.x, z.y, z.z) && z.health >= 1)
       .map(z => ({ x: z.x, y: z.y, z: z.z, health: Math.min(8, z.health), cooldown: z.cooldown || 0, vy: z.vy || 0, heading: z.heading || 0, id: z.id || 'zombie:' + BC.uuid() }));
-    this.hellMobs = (saved.hellMobs || []).filter(m => finite(m.x, m.y, m.z) && (m.kind === 'IMP' || m.kind === 'BOAR') && m.health >= 1)
+    this.hellMobs = (saved.hellMobs || []).filter(m => finite(m.x, m.y, m.z) && (m.kind === 'IMP' || m.kind === 'BOAR' || Object.prototype.hasOwnProperty.call(BC.Realms.sentries,m.kind)) && m.health >= 1)
       .map(m => ({ ...m }));
     if (fresh && this.features && this.dimension === 'SURFACE') {
       if (Array.isArray(saved.villages)) {
@@ -1057,10 +1102,19 @@ class World {
           && this.inside(s.x-13,s.y-1,s.z-13) && this.inside(s.x+13,s.y+10,s.z+13)).slice(0,32);
       } else if (saved.placedTorches || saved.sheep?.length) BC.Villages.generate(this);
       this.residents = BC.Villages.residents(this.villages);
+      this.legacyHall=saved.realmVersion===1;
+      if(Number.isInteger(saved.hallY)&&saved.hallY>=2&&saved.hallY<HEIGHT-9)this.hallY=saved.hallY;
+      if(Number.isInteger(saved.hallOffset)&&Math.abs(saved.hallOffset)<=72)this.hallOffset=saved.hallOffset;
+      else BC.Realms.chooseHall(this);
       this.regions.clear(); this.lastRegionKey = -1;
+    }
+    if(this.dimension==='SURFACE' && Array.isArray(saved.residents)){
+      const byId=new Map(saved.residents.filter(v=>v&&finite(v.x,v.y,v.z)&&v.health>0&&this.inside(Math.floor(v.x),Math.floor(v.y),Math.floor(v.z))).map(v=>[v.id,v]));
+      this.residents=BC.Villages.residents(this.villages).filter(v=>byId.has(v.id)).map(v=>({...v,...byId.get(v.id),job:v.job}));
     }
     if (typeof saved.dayTime === 'number' && saved.dayTime >= 0 && saved.dayTime < 1) this.dayTime = saved.dayTime;
     this.goal = Math.max(0, saved.goal | 0); this.keepInventory = !!saved.keepInventory;
+    this.industry.restore(saved.industry);
     this.blockRevision += 1 + changed.size;
     if (fresh) {
       if (Array.isArray(saved.pendingWater)) this.water.pending = new Set(saved.pendingWater.filter(keyOk));

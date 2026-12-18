@@ -98,25 +98,84 @@ class Menu {
   }
   showMods(mods, message) {
     this.clear(); this.card(640, 600, 260);
-    this.text('Моды', 30, 0, 210); this.text('Загружаются при входе в мир · Python Mod API v2 · Pyodide', 13, 0, 178, C.SUB);
+    this.text('Моды', 30, 0, 210); this.text('Настройки применяются при входе в мир', 13, 0, 178, C.SUB);
     if (!mods.length) this.text('Моды не найдены', 17, 0, 70, hex(.83, .86, .82));
     const shown = Math.min(mods.length, 7);
     for (let i = 0; i < shown; i++) {
       const mod = mods[i], y = 132 - i * 50;
       this.hit('mod_toggle:' + mod.key, -290, y - 20, 470, 44, rgba(.08, .12, .15));
       this.text(mod.name, 17, -280, y + 7, C.WHITE, 'left');
-      this.text(mod.id + '  ·  v' + mod.version + '  ·  API ' + mod.api + '  ·  ' + mod.entry + (mod.builtIn ? '  ·  встроенный' : ''), 11, -280, y - 12, hex(.68, .77, .79), 'left');
+      this.text(mod.summary || mod.id + '  ·  v' + mod.version + '  ·  API ' + mod.api + '  ·  ' + mod.entry + (mod.builtIn ? '  ·  встроенный' : ''), 11, -280, y - 12, hex(.68, .77, .79), 'left');
       const state = mod.error ? 'ОШИБКА' : mod.enabled ? 'ВКЛ' : 'ВЫКЛ';
       this.text(state, 12, 150, y + 1, mod.error ? hex(1, .58, .45) : mod.enabled ? hex(.42, .78, .48) : hex(.72, .72, .68));
+      if (mod.summary)this.button('factory_guide','Как играть',188,y-20,110,44,C.GREEN,13);
       if (!mod.builtIn) { this.hit('mod_remove:' + mod.key, 190, y - 20, 44, 44, C.RED); this.text('×', 22, 212, y - 8); }
       if (mod.error) this.text(mod.error.substring(0, 80), 10, 0, y - 28, hex(1, .58, .45));
     }
     if (mods.length > shown) this.text('И ещё модов: ' + (mods.length - shown), 13, 0, -208, C.SUB);
-    this.hit('mod_add_folder', -280, -255, 200, 40, C.GREEN); this.text('Папка с модом', 14, -180, -243);
-    this.hit('mod_add_file', -70, -255, 150, 40, C.GREEN); this.text('Файл .py', 14, 5, -243);
+    if(BC.ModCatalog){
+      this.hit('mod_add_folder', -280, -255, 200, 40, C.GREEN); this.text('Папка с модом', 14, -180, -243);
+      this.hit('mod_add_file', -70, -255, 150, 40, C.GREEN); this.text('Файл .py', 14, 5, -243);
+    }
     this.hit('back', 90, -255, 190, 40, C.NORMAL); this.text('Назад', 17, 185, -244);
-    this.text('Нажмите на мод, чтобы включить или выключить его', 11, 0, -222, C.SUB);
+    this.text('Нажмите на мод, чтобы включить или выключить его', 11, 0, -211, C.SUB);
     if (message) this.text(message, 12, 0, -278, C.WARN);
+  }
+  showIndustryGuide(){
+    this.beginPanel('Механика','Первая линия переработки руды',640,600);
+    const line=['GENERATOR','POWER_CABLE','CRUSHER','ELECTRIC_FURNACE','CHEST'];
+    line.forEach((id,i)=>{
+      const x=-260+i*112;
+      this.drawSlot(BC.makeSlot(id,1),x,127,70);
+      if(i<4)this.text('→',21,x+89,154,C.ACCENT);
+      this.text(['Генератор','Кабель','Дробилка','Электропечь','Сундук'][i],13,x+35,108);
+    });
+    const steps=[
+      'На верстаке откройте последние страницы книги рецептов.',
+      'Поставьте генератор рядом с дробилкой или соедините',
+      'их кабелем. Блоки должны соприкасаться гранями.',
+      'Откройте генератор и нажмите на уголь в инвентаре.',
+      'Без топлива работает водяное колесо рядом с водой.',
+      'Поставьте электропечь под дробилкой, а под ней сундук.',
+      'Загрузите железо или золото в дробилку. Из одной руды',
+      'получатся две порции пыли, а затем два слитка.',
+      'Сырьё поступает из сундука сверху. Пресс превращает',
+      'слитки в пластины для аккумулятора.',
+      'Для передачи по горизонтали поставьте конвейер по стрелке.'
+    ];
+    steps.forEach((t,i)=>this.text(t,14,-276,63-i*26,i===0||i===5?C.ACCENT:C.WHITE,'left'));
+    this.button('back','К списку модов',-155,-260,310,46,C.GREEN,17);
+  }
+  showIndustry(inv,system,m,message){
+    const info=system.info(m);
+    const tips={
+      GENERATOR:'Уголь даёт 160 ед. энергии. Один предмет загружается из сундука сверху.',
+      WATER_WHEEL:'Поставьте рядом воду. Колесо вырабатывает 4 ед. энергии в секунду.',
+      POWER_CABLE:'Соединяйте устройства кабелем по граням блоков.',
+      CRUSHER:'Железо или золото → 2 пыли. Булыжник → гравий → песок.',
+      METAL_PRESS:'Железный или золотой слиток → пластина для аккумулятора.',
+      ELECTRIC_FURNACE:'Плавит пыль и руду, обжигает кирпичи и готовит еду.',
+      CONVEYOR:'Лента берёт предмет сзади и передаёт по стрелке. Нужна энергия.',
+      BATTERY:'Хранит до 400 ед. энергии для соседних станков.'
+    };
+    this.beginPanel(BC.item(m.type).title,tips[m.type],640,600);
+    this.drawSlot(BC.makeSlot(m.type,1),-266,121,84);
+    if(info.processor||m.type==='GENERATOR'){
+      this.panelSlot('factory:input',m.input,-144,128,60,'Забрать со входа');
+      this.text(m.type==='GENERATOR'?'Уголь':'Сырьё',13,-114,106,C.SUB);
+    }
+    if(info.processor){
+      this.panelSlot('factory:output',m.output,176,128,60,'Забрать результат');
+      this.text('Готово',13,206,106,C.SUB);
+    }
+    this.text(info.status,14,48,165,C.ACCENT);
+    this.rect(208,10,rgba(.12,.17,.17),-56,140);
+    this.rect(208*info.fraction,10,hex(.94,.62,.22),-56,140);
+    this.text('Сеть  '+info.power+' / '+info.capacity+' ед.     '+(info.rate>0?'+':'')+info.rate+' ед./с     Устройств  '+info.devices,15,0,66,hex(.5,.91,.86));
+    this.text(message||'Нажмите на стопку для загрузки или на слот станка, чтобы забрать',13,0,29,message?C.WARN:C.SUB);
+    this.playerStorage(inv,-30,46);
+    this.hotbar(inv,-196,46);
+    this.text(m.type==='CONVEYOR'?'Поворот ленты — поворачивателем':'Вход сверху  ·  Выход снизу',13,0,-245,C.SUB);
   }
   showDeleteWorld(name, message) {
     this.clear(); this.card(500, 360, 128);
@@ -210,7 +269,7 @@ class Menu {
     const result = inv.craftPreview();
     this.panelSlot('craft_result', result ? BC.makeSlot(result, inv.craftPreviewCount()) : null,
       -60, 104, 56, result ? 'Создать: ' + BC.item(result).title : 'Результат');
-    const recipes = BC.recipeBook.filter(r => r.size <= n);
+    const recipes = BC.recipeBook.filter(r => r.size <= n && BC.Industry.available(r.result));
     const pages = Math.ceil(recipes.length/10);
     page = BC.floorMod(page,pages);
     recipes.slice(page*10,page*10+10).forEach((r,i) => {
@@ -273,7 +332,7 @@ class Menu {
     this.playerStorage(inv,-83,44);
     this.hotbar(inv,-237,44);
   }
-  static creativeItems() { return BC.Items.values().filter(i => !i.retired()); }
+  static creativeItems() { return BC.Items.values().filter(i => !i.retired() && BC.Industry.available(i.id)); }
 
   // ------------------------------------------------------------ input and drawing
   resize(w, h) { this.width = w; this.height = h; }
@@ -424,6 +483,14 @@ class Hud {
       const top = W < 590 ? 62 : 40;
       g.fillStyle = 'rgba(5,6,8,.72)'; g.fillRect(14, top, goal.width + 16, 22);
       g.drawImage(goal, 22, top + 5);
+    }
+    const boss=BC.game?.world?.boss;
+    if(this.active && boss?.hp && Math.hypot(BC.game.player.position.x-BC.WIDTH/2,BC.game.player.position.z-BC.DEPTH/2)<65){
+      const width=Math.min(W*.54,320),y=W<590?110:85;
+      const title=BC.CubeFont.render('Дракон Энда · '+Math.ceil(boss.hp)+' / 160',15,'#ffe6ff');
+      g.drawImage(title,(W-title.width)/2,y-22);
+      g.fillStyle='#190c25';g.fillRect((W-width)/2-2,y-2,width+4,11);
+      g.fillStyle='#e252ee';g.fillRect((W-width)/2,y,width*boss.hp/160,7);
     }
     // Command line
     if (this.command) {

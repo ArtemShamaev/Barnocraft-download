@@ -5,16 +5,12 @@
 'use strict';
 const BC = globalThis.BC;
 
-function mesherFactory() {
-  const NAMES = ['AIR', 'GRASS', 'STONE', 'SAND', 'PLANKS', 'GLASS', 'LOG', 'LEAVES', 'COAL_ORE', 'IRON_ORE', 'DEEPSTONE', 'DOOR',
-    'DOOR_TOP', 'STAIRS', 'ROTATOR', 'STONECUTTER', 'FURNACE', 'TORCH', 'WATER', 'CASTING_TABLE', 'WELDER', 'LANTERN', 'BED',
-    'BED_HEAD', 'GOLD_ORE', 'FARMLAND', 'CROP_0', 'CROP_1', 'CROP_2', 'CROP_3', 'CHEST', 'HELL_SOIL', 'HELL_STONE', 'HELL_BASALT',
-    'HELL_LOG', 'HELL_LEAVES', 'EMBER_CRYSTAL', 'HELL_LAVA', 'PORTAL_FRAME', 'FOREST_PORTAL', 'WORKBENCH', 'DIAMOND_ORE', 'GRAVEL', 'BRICKS', 'BOOKSHELF', 'BEDROCK', 'COBBLE'];
+function mesherFactory(NAMES = BC.BLOCK_NAMES, textures = BC.BLOCK_TEXTURES) {
   const B = {}; NAMES.forEach((n, i) => { B[n] = i; });
   const crop = b => b >= B.CROP_0 && b <= B.CROP_3;
   const door = b => b === B.DOOR || b === B.DOOR_TOP;
   const bed = b => b === B.BED || b === B.BED_HEAD;
-  const solid = b => b !== B.FOREST_PORTAL && b !== B.HELL_LAVA && b !== B.AIR && b !== B.WATER && b !== B.ROTATOR
+  const solid = b => b !== B.END_PORTAL && b !== B.FOREST_PORTAL && b !== B.HELL_LAVA && b !== B.AIR && b !== B.WATER && b !== B.ROTATOR
     && b !== B.TORCH && b !== B.LANTERN && !crop(b);
   const blocksLight = b => solid(b) && !door(b) && !bed(b) && b !== B.STAIRS && b !== B.STONECUTTER && b !== B.GLASS
     && b !== B.LEAVES && b !== B.HELL_LEAVES;
@@ -28,8 +24,9 @@ function mesherFactory() {
     'casting_table.png', 'welder.png', 'lantern.png', 'bed.png', 'furnace_side.png', 'pillow.png', 'gold.png', 'farmland.png',
     'chest_wall.png', 'hell_soil.png', 'hell_stone.png', 'hell_basalt.png', 'hell_log.png', 'hell_leaves.png', 'ember_crystal.png',
     'hell_lava.png', 'portal_frame.png', 'forest_portal.png', 'rings.png', 'dirt.png', 'chest_lid.png', 'chest_lock.png',
-    'workbench.png','workbench_side.png','diamond_ore.png','gravel.png','bricks.png','bookshelf.png','bedrock.png','cobble.png'];
-  const TRANSPARENT = new Set([5, 16, 34]), CUTOUT = new Set([7, 11, 15]);
+    'workbench.png','workbench_side.png','diamond_ore.png','gravel.png','bricks.png','bookshelf.png','bedrock.png','cobble.png',
+    ...textures.slice(B.END_STONE),'conveyor_side.png'];
+  const TRANSPARENT = new Set([5, 16, 34, 58]), CUTOUT = new Set([7, 11, 15]);
   const NORMALS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
   const U = [[0, 0, -1], [0, 0, 1], [1, 0, 0], [1, 0, 0], [1, 0, 0], [-1, 0, 0]];
   const V = [[0, 1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [0, 1, 0], [0, 1, 0]];
@@ -54,7 +51,7 @@ function mesherFactory() {
         if (!open[i]) exposed = false;
         if (exposed) sky[i] = 15;
         if (b === B.TORCH || b === B.LANTERN) light[i] = 14;
-        else if (b === B.EMBER_CRYSTAL || b === B.HELL_LAVA || b === B.FOREST_PORTAL) light[i] = 15;
+        else if (b === B.END_PORTAL || b === B.GLOWSTONE || b === B.MAGMA || b === B.EMBER_CRYSTAL || b === B.HELL_LAVA || b === B.FOREST_PORTAL) light[i] = 15;
       }
     }
     spread(sky, open); spread(light, open);
@@ -162,7 +159,9 @@ function mesherFactory() {
     for (let x = x0; x < x0 + CHUNK; x++) for (let z = z0; z < z0 + CHUNK; z++) for (let y = 0; y < HEIGHT; y++) {
       const block = get(x, y, z);
       if (block === B.AIR) continue;
-      if (block === B.FOREST_PORTAL) { builders[34].face(x, y, z, 4, 0, .5, .5, 0, 1); continue; }
+      if (block === B.END_PORTAL) { builders[58].face(x,y,z,2,0,.5,.31,.5,1); continue; }
+      if (block === B.FOREST_PORTAL) { const side=get(x,y,z+1)===B.FOREST_PORTAL||get(x,y,z-1)===B.FOREST_PORTAL;
+        builders[34].face(x, y, z, 4, side?1:0, .5, .5, 0, 1); continue; }
       if (block === B.HELL_LAVA) {
         for (let f = 0; f < 6; f++) if (get(x + NORMALS[f][0], y + NORMALS[f][1], z + NORMALS[f][2]) !== B.HELL_LAVA)
           builders[32].face(x, y, z, f, 0, .5, .45, .5, 1);
@@ -249,7 +248,9 @@ function mesherFactory() {
         const n = rotate(NORMALS[f], rot), neighbor = get(x + n[0], y + n[1], z + n[2]);
         if (OCCLUDER[neighbor] && (neighbor !== B.GLASS || block === B.GLASS)) continue;
         let texture;
-        switch (block) {
+        if(block===B.CONVEYOR&&f!==2)texture=TEXTURES.length-1;
+        else if (block >= B.END_STONE) texture = 47 + block - B.END_STONE;
+        else switch (block) {
           case B.WORKBENCH: texture = f === 2 ? 39 : f === 3 ? 4 : 40; break;
           case B.DIAMOND_ORE: texture = 41; break;
           case B.GRAVEL: texture = 42; break;
@@ -343,9 +344,10 @@ BC.chunkSnapshot = function (world, cx, cz, key, version) {
 
 /** A worker created from a Blob, so it also works when index.html is opened from disk. */
 BC.createMesherWorker = function () {
-  const source = 'const M=(' + mesherFactory.toString() + ')();\n'
+  const source = 'const M=(' + mesherFactory.toString() + ')(...'+JSON.stringify([BC.BLOCK_NAMES,BC.BLOCK_TEXTURES])+');\n'
     + 'self.onmessage=function(e){try{const o=M.buildChunk(e.data);self.postMessage(o.result,o.transfer);}'
     + 'catch(err){self.postMessage({key:e.data.key,version:e.data.version,error:String(err&&err.stack||err)});}};';
-  return new Worker(URL.createObjectURL(new Blob([source], { type: 'application/javascript' })));
+  const url=URL.createObjectURL(new Blob([source], {type:'application/javascript'}));
+  try{return new Worker(url);}finally{URL.revokeObjectURL(url);}
 };
 })();

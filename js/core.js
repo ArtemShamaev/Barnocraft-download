@@ -10,9 +10,42 @@ BC.WIDTH = BC.CHUNK * BC.CHUNKS_X; BC.DEPTH = BC.CHUNK * BC.CHUNKS_Z; BC.HEIGHT 
 BC.WATER_LEVEL = 10; BC.LAVA_LEVEL = 23;
 BC.REGION = 80;
 // The Java edition kept 8 regions, which thrashes at render distance 5–6 (a 13×13 chunk view needs up to 16).
-BC.REGION_CACHE_LIMIT = 16;
+BC.REGION_CACHE_LIMIT = 25; // Full view at distance 6 plus lighting halo and nearby simulation.
 
 // ---------------------------------------------------------------- blocks (same order as the Java enum)
+// Append only: saves store numeric block ids. Each entry supplies its item,
+// minimum pickaxe tier and (when different) the survival drop.
+BC.factoryBlocks=[
+  ['GENERATOR','Угольный генератор',0],
+  ['WATER_WHEEL','Водяное колесо',0],
+  ['POWER_CABLE','Силовой кабель',0],
+  ['CRUSHER','Дробилка',0],
+  ['ELECTRIC_FURNACE','Электропечь',0],
+  ['METAL_PRESS','Пресс',0],
+  ['BATTERY','Аккумулятор',0],
+  ['CONVEYOR','Конвейер',0]
+];
+const minerals = [
+  ['GOLD_BLOCK','Золотой блок',2],
+  ['IRON_BLOCK','Железный блок',1],
+  ['COAL_BLOCK','Угольный блок',0],
+  ['DIAMOND_BLOCK','Алмазный блок',2],
+  ['EMERALD_BLOCK','Изумрудный блок',2],
+  ['BLACKSTONE','Чернит',0],
+  ['POLISHED_BLACKSTONE','Полированный чернит',0],
+  ['BLACKSTONE_BRICKS','Кирпичи из чернита',0],
+  ['CRACKED_BLACKSTONE_BRICKS','Потрескавшиеся кирпичи из чернита',0],
+  ['CHISELED_BLACKSTONE','Резной чернит',0],
+  ['GILDED_BLACKSTONE','Золочёный чернит',0],
+  ['NETHER_GOLD_ORE','Золотая руда Незера',0,'GOLD'],
+  ['EMERALD_ORE','Изумрудная руда',2,'EMERALD'],
+  ['DEEP_COAL_ORE','Глубинная угольная руда',-1,'COAL'],
+  ['DEEP_IRON_ORE','Глубинная железная руда',1,'IRON'],
+  ['DEEP_GOLD_ORE','Глубинная золотая руда',2,'GOLD'],
+  ['DEEP_DIAMOND_ORE','Глубинная алмазная руда',2,'DIAMOND'],
+  ['DEEP_EMERALD_ORE','Глубинная изумрудная руда',2,'EMERALD'],
+  ...BC.factoryBlocks
+];
 const BLOCK_DEFS = [
   ['AIR', null], ['GRASS', 'grass_2.png'], ['STONE', 'stone.png'], ['SAND', 'pesok.png'],
   ['PLANKS', 'tree_planks.png'], ['GLASS', 'glass.png'], ['LOG', 'tree.png'], ['LEAVES', 'listia.png'],
@@ -26,7 +59,22 @@ const BLOCK_DEFS = [
   ['HELL_LOG', 'hell_log.png'], ['HELL_LEAVES', 'hell_leaves.png'], ['EMBER_CRYSTAL', 'ember_crystal.png'],
   ['HELL_LAVA', 'hell_lava.png'], ['PORTAL_FRAME', 'portal_frame.png'], ['FOREST_PORTAL', 'forest_portal.png'],
   ['WORKBENCH','workbench.png'], ['DIAMOND_ORE','diamond_ore.png'], ['GRAVEL','gravel.png'],
-  ['BRICKS','bricks.png'], ['BOOKSHELF','bookshelf.png'], ['BEDROCK','bedrock.png'], ['COBBLE','cobble.png']
+  ['BRICKS','bricks.png'], ['BOOKSHELF','bookshelf.png'], ['BEDROCK','bedrock.png'], ['COBBLE','cobble.png'],
+  ['END_STONE','end_stone.png'],
+  ['OBSIDIAN','obsidian.png'],
+  ['PURPUR','purpur.png'],
+  ['NETHER_BRICK','nether_brick.png'],
+  ['SOUL_SAND','soul_sand.png'],
+  ['WARPED_LOG','warped_log.png'],
+  ['WARPED_LEAVES','warped_leaves.png'],
+  ['GLOWSTONE','glowstone.png'],
+  ['QUARTZ_ORE','quartz_ore.png'],
+  ['END_FRAME','end_frame.png'],
+  ['FILLED_FRAME','filled_frame.png'],
+  ['END_PORTAL','end_portal.png'],
+  ['DRAGON_EGG','dragon_egg.png'],
+  ['MAGMA','magma.png'],
+  ...minerals.map(([id])=>[id,id.toLowerCase()+'.png'])
 ];
 const B = BC.B = {};
 BC.BLOCK_NAMES = BLOCK_DEFS.map(d => d[0]);
@@ -37,16 +85,17 @@ BC.HOTBAR_SIZE = 9;
 
 const isCrop = b => b >= B.CROP_0 && b <= B.CROP_3;
 const table = fn => { const t = new Uint8Array(BC.BLOCK_COUNT); for (let b = 0; b < t.length; b++) t[b] = fn(b) ? 1 : 0; return t; };
-const SOLID = table(b => b !== B.FOREST_PORTAL && b !== B.HELL_LAVA && b !== B.AIR && b !== B.WATER && b !== B.ROTATOR
+const SOLID = table(b => b !== B.END_PORTAL && b !== B.FOREST_PORTAL && b !== B.HELL_LAVA && b !== B.AIR && b !== B.WATER && b !== B.ROTATOR
   && b !== B.TORCH && b !== B.LANTERN && !isCrop(b));
-const IMMUTABLE = table(b => b === B.BEDROCK || b === B.PORTAL_FRAME || b === B.FOREST_PORTAL);
+const IMMUTABLE = table(b => b === B.END_PORTAL || b === B.END_FRAME || b === B.FILLED_FRAME || b === B.BEDROCK || b === B.PORTAL_FRAME || b === B.FOREST_PORTAL);
 const DOOR = table(b => b === B.DOOR || b === B.DOOR_TOP);
 const BED = table(b => b === B.BED || b === B.BED_HEAD);
 // Partial models admit light through the empty space in their voxel.
 const BLOCKS_LIGHT = table(b => SOLID[b] && !DOOR[b] && !BED[b] && b !== B.STAIRS && b !== B.STONECUTTER
   && b !== B.GLASS && b !== B.LEAVES && b !== B.HELL_LEAVES);
-const WOOD = table(b => [B.HELL_LOG, B.HELL_LEAVES, B.LOG, B.PLANKS, B.WORKBENCH, B.BOOKSHELF, B.DOOR, B.DOOR_TOP, B.STAIRS, B.LEAVES, B.BED, B.BED_HEAD, B.CHEST].includes(b));
-const STONE_MAT = table(b => [B.HELL_STONE, B.HELL_BASALT, B.EMBER_CRYSTAL, B.STONE, B.DEEPSTONE, B.COAL_ORE, B.IRON_ORE,
+const WOOD = table(b => [B.WARPED_LOG, B.WARPED_LEAVES, B.HELL_LOG, B.HELL_LEAVES, B.LOG, B.PLANKS, B.WORKBENCH, B.BOOKSHELF, B.DOOR, B.DOOR_TOP, B.STAIRS, B.LEAVES, B.BED, B.BED_HEAD, B.CHEST].includes(b));
+const mineralTiers=new Map(minerals.map(([id,,tier])=>[B[id],tier]));
+const STONE_MAT = table(b => mineralTiers.has(b) || [B.OBSIDIAN,B.END_STONE,B.PURPUR,B.QUARTZ_ORE,B.NETHER_BRICK,B.MAGMA,B.HELL_STONE, B.HELL_BASALT, B.EMBER_CRYSTAL, B.STONE, B.DEEPSTONE, B.COAL_ORE, B.IRON_ORE,
   B.GOLD_ORE, B.DIAMOND_ORE, B.COBBLE, B.BRICKS, B.STONECUTTER, B.FURNACE, B.CASTING_TABLE, B.WELDER].includes(b));
 const EARTH = table(b => b === B.HELL_SOIL || b === B.GRASS || b === B.SAND || b === B.GRAVEL);
 BC.SOLID = SOLID; BC.BLOCKS_LIGHT = BLOCKS_LIGHT;
@@ -68,8 +117,9 @@ BC.Block = {
   },
   baseBreakTime(b) {
     if (IMMUTABLE[b]) return Infinity;
+    if (mineralTiers.has(b)) return mineralTiers.get(b)>=1?1.5:1.05;
     switch (b) {
-      case B.AIR: return 0; case B.GRASS: return .60; case B.STONE: return .80; case B.SAND: return .45;
+      case B.OBSIDIAN: return 8; case B.AIR: return 0; case B.GRASS: return .60; case B.STONE: return .80; case B.SAND: return .45;
       case B.PLANKS: return .55; case B.GLASS: return 1.10; case B.LOG: return .75; case B.LEAVES: return .45;
       case B.CROP_0: case B.CROP_1: case B.CROP_2: case B.CROP_3: return .2;
       case B.COAL_ORE: return .90; case B.IRON_ORE: case B.GOLD_ORE: return 1.0; case B.DEEPSTONE: return 1.2;
@@ -94,7 +144,7 @@ BC.Block = {
   }
 };
 
-BC.DIMENSIONS = { SURFACE: 'Обычный мир', HELL_FOREST: 'Адский лес' };
+BC.DIMENSIONS = { SURFACE: 'Обычный мир', HELL_FOREST: 'Незер', END: 'Энд' };
 BC.otherDimension = d => d === 'SURFACE' ? 'HELL_FOREST' : 'SURFACE';
 
 // ---------------------------------------------------------------- items
@@ -120,7 +170,12 @@ class ItemType {
     return this.id === 'MUTTON' ? 5 : this.id === 'COOKED_MUTTON' ? 8 : this.id === 'ROTTEN_FLESH' ? 2 : this.id === 'BREAD' ? 7 : 0;
   }
   cookingResult() {
+    if (this.id === 'IRON_DUST') return 'IRON_INGOT';
+    if (this.id === 'GOLD_DUST') return 'GOLD_INGOT';
     if (this.id === 'MUTTON') return 'COOKED_MUTTON';
+    if (this.id === 'BLACKSTONE_BRICKS') return 'CRACKED_BLACKSTONE_BRICKS';
+    if (this.id === 'NETHER_GOLD_ORE' || this.id === 'DEEP_GOLD_ORE') return 'GOLD_INGOT';
+    if (this.id === 'DEEP_IRON_ORE') return 'IRON_INGOT';
     return this.definition && typeof this.definition.cooking_result === 'string' ? this.definition.cooking_result : '';
   }
   cookingProduct() {
@@ -146,8 +201,10 @@ class ItemType {
 }
 BC.toolStats = Object.create(null);
 BC.weaponDamage = item => BC.toolStats[item]?.damage || 1;
+BC.miningTier = block => mineralTiers.get(block) ??
+  (block===B.OBSIDIAN?3:block===B.DIAMOND_ORE||block===B.GOLD_ORE?2:block===B.IRON_ORE?1:-1);
 BC.canMine = (block, tool) => {
-  const tier = block === B.DIAMOND_ORE || block === B.GOLD_ORE ? 2 : block === B.IRON_ORE ? 1 : -1;
+  const tier = BC.miningTier(block);
   return tier < 0 || (BC.toolStats[tool]?.kind === 'PICKAXE' && BC.toolStats[tool].tier >= tier);
 };
 const TOOLS = new Set(['WOOD_SWORD', 'STONE_SWORD', 'IRON_SWORD', 'BOW', 'SHARP_STICK', 'STONE_AXE', 'STONE_PICKAXE', 'STONE_SHOVEL', 'STONE_HOE', 'IRON_AXE', 'IRON_PICKAXE',
@@ -189,7 +246,23 @@ function intIn(v, min, max) {
   ['ROTATOR', 'Поворачиватель', 'rotator.png'], ['HELL_SOIL', 'Пепельная почва', 'hell_soil.png'],
   ['HELL_STONE', 'Адский камень', 'hell_stone.png'], ['HELL_BASALT', 'Базальт', 'hell_basalt.png'],
   ['HELL_LOG', 'Багровый ствол', 'hell_log.png'], ['HELL_LEAVES', 'Багровая листва', 'hell_leaves.png'],
-  ['EMBER_CRYSTAL', 'Жар-кристалл', 'ember_crystal.png']
+  ['EMBER_CRYSTAL', 'Жар-кристалл', 'ember_crystal.png'],
+  ['END_STONE','Эндерняк','end_stone.png'],
+  ['OBSIDIAN','Обсидиан','obsidian.png'],
+  ['PURPUR','Пурпур','purpur.png'],
+  ['NETHER_BRICK','Незерский кирпич','nether_brick.png'],
+  ['SOUL_SAND','Песок душ','soul_sand.png'],
+  ['WARPED_LOG','Искажённый ствол','warped_log.png'],
+  ['WARPED_LEAVES','Искажённая крона','warped_leaves.png'],
+  ['GLOWSTONE','Светокамень','glowstone.png'],
+  ['QUARTZ_ORE','Кварцевая руда','quartz_ore.png'],
+  ['DRAGON_EGG','Яйцо дракона','dragon_egg.png'],
+  ['MAGMA','Магма','magma.png'],
+  ['BLAZE_ROD','Огненный стержень','blaze_rod.png'],
+  ['BLAZE_POWDER','Огненный порошок','blaze_powder.png'],
+  ['ENDER_PEARL','Жемчуг Энда','ender_pearl.png'],
+  ['FLINT','Кремень','flint.png'], ['IGNITER','Огниво','igniter.png'],
+  ['ENDER_EYE','Око Энда','ender_eye.png']
 ].forEach(([id, title, texture]) => new ItemType(id, title, texture));
 
 for (const [tier, material] of ['WOOD','STONE','IRON','DIAMOND'].entries()) {
@@ -202,6 +275,9 @@ for (const [tier, material] of ['WOOD','STONE','IRON','DIAMOND'].entries()) {
       damage: kind === 'SWORD' ? 4 + tier : kind === 'AXE' ? 3 + tier : 2 + Math.floor(tier / 2) };
   }
 }
+
+for(const [id,title] of [['GEAR','Шестерня'],['IRON_PLATE','Железная пластина'],['GOLD_PLATE','Золотая пластина'],
+    ['IRON_DUST','Железная пыль'],['GOLD_DUST','Золотая пыль']])new ItemType(id,title,id.toLowerCase()+'.png');
 
 const MOD_ID = /^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$/;
 BC.Items = {
@@ -260,6 +336,12 @@ const ITEM_TO_BLOCK = {
 };
 BC.toBlock = item => item && ITEM_TO_BLOCK[item] !== undefined ? ITEM_TO_BLOCK[item] : null;
 const BLOCK_TO_ITEM = { [B.DIAMOND_ORE]: 'DIAMOND' };
+for(const [id,title,,drop=id] of [...minerals,['DIAMOND_ORE','Алмазная руда',2,'DIAMOND']]){
+  new ItemType(id,title,BC.BLOCK_TEXTURES[B[id]]);
+  ITEM_TO_BLOCK[id]=B[id];
+  BLOCK_TO_ITEM[B[id]]=drop;
+}
+for (const id of ['END_STONE', 'OBSIDIAN', 'PURPUR', 'NETHER_BRICK', 'SOUL_SAND', 'WARPED_LOG', 'WARPED_LEAVES', 'GLOWSTONE', 'QUARTZ_ORE', 'DRAGON_EGG', 'MAGMA']) { ITEM_TO_BLOCK[id] = B[id]; BLOCK_TO_ITEM[B[id]] = id; }
 for (const id of ['WORKBENCH','GRAVEL','BRICKS','BOOKSHELF','COBBLE']) BLOCK_TO_ITEM[B[id]] = id;
 [['HELL_SOIL', 'HELL_SOIL'], ['HELL_STONE', 'HELL_STONE'], ['HELL_BASALT', 'HELL_BASALT'], ['HELL_LOG', 'HELL_LOG'],
  ['HELL_LEAVES', 'HELL_LEAVES'], ['EMBER_CRYSTAL', 'EMBER_CRYSTAL'], ['GRASS', 'DIRT'], ['STONE', 'STONE'], ['SAND', 'SAND'],
