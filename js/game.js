@@ -518,7 +518,7 @@ class Game {
       }
       case 'WORLDS': this.worldSlots = await this.saves.list(); if (this.screen === 'WORLDS') m.showWorlds(this.worldSlots, this.message); return;
       case 'MODS': m.showMods([BC.Industry.entry(),...(BC.ModCatalog?.entries()||[])], this.message); return;
-      case 'INDUSTRY_GUIDE': m.showIndustryGuide(); return;
+      case 'INDUSTRY_GUIDE': m.showIndustryGuide(this.advancedGuide); return;
       case 'INDUSTRY': this.drawIndustry(); return;
       case 'CREATE_WORLD': m.showCreateWorld(this.worldNameBuffer, this.message); return;
       case 'DELETE_WORLD': m.showDeleteWorld((this.worldSlots[this.deletingSlot] || {}).name || 'Мир ' + this.deletingSlot, this.message); return;
@@ -630,7 +630,9 @@ class Game {
       catch (e) { this.message = 'Не удалось удалить мир: ' + e.message; }
       this.deletingSlot = 0; this.show('WORLDS'); return;
     }
-    if(id==='factory_guide')return this.show('INDUSTRY_GUIDE');
+    if(id==='factory_guide'||id==='factory_advanced'){
+      this.advancedGuide=id==='factory_advanced';return this.show('INDUSTRY_GUIDE');
+    }
     if(id==='mod_toggle:native:industry'){
       const saved=BC.Industry.toggle();
       this.message=saved?(BC.Industry.enabled?'Механика включена':'Механика выключена'):'Настройка действует до перезагрузки';
@@ -1180,6 +1182,8 @@ class Game {
       move.sneak = this.flyDown;
       move.sprint = m[0] && (this.ctrl || this.doubleForward || this.analogMove?.y < -.94);
       const ox = player.position.x, oz = player.position.z;
+      const pack=this.world.industry.enabled&&!player.creative&&this.inventory.hotbarItemAt(this.selected)==='JETPACK';
+      if(pack&&!player.inWater(this.world))player.jetpack(this.inventory,Math.min(tpf,.05),this.flyUp);
       player.update(this.world, Math.min(tpf, .05), move, this.jump || (player.inWater(this.world) && this.flyUp));
       const p = player.position;
       const wet = player.inWater(this.world);
@@ -1198,6 +1202,10 @@ class Game {
     this.updateHighlight();
     this.hud.hint = this.bowStart != null ? 'Натяжение ' + Math.min(100, Math.floor((performance.now() - this.bowStart) / 9)) + '%' : this.active && !this.mapInteraction && !this.pointerReady() ? 'Нажмите, чтобы продолжить' : '';
     if (this.active && this.world && !this.hud.hint && !this.commandOpen) {
+      if(this.world.industry.enabled&&!player.creative&&this.inventory.hotbarItemAt(this.selected)==='JETPACK'){
+        const fuel=Math.ceil(player.jetFuel)+5*this.inventory.count('FUEL_CELL');
+        this.hud.hint='Ранец · '+(fuel?(this.touch.enabled?'Прыжок':'Пробел')+' ↑ · '+fuel+' с':'Нужны капсулы · уголь в пресс');
+      }
       const target = BC.Villages.target(this.world, this.eye(), this.direction());
       if(!target&&this.world.industry.nodes.size){
         const hit=this.target(),m=hit&&this.world.industry.at(hit);

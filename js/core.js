@@ -23,7 +23,9 @@ BC.factoryBlocks=[
   ['ELECTRIC_FURNACE','Электропечь',0],
   ['METAL_PRESS','Пресс',0],
   ['BATTERY','Аккумулятор',0],
-  ['CONVEYOR','Конвейер',0]
+  ['CONVEYOR','Конвейер',0],
+  ['OVERDRIVE','Ускоритель',0],
+  ['MINER','Автобур',0]
 ];
 const minerals = [
   ['GOLD_BLOCK','Золотой блок',2],
@@ -276,7 +278,7 @@ for (const [tier, material] of ['WOOD','STONE','IRON','DIAMOND'].entries()) {
   }
 }
 
-for(const [id,title] of [['GEAR','Шестерня'],['IRON_PLATE','Железная пластина'],['GOLD_PLATE','Золотая пластина'],
+for(const [id,title] of [['JETPACK','Реактивный ранец'],['FUEL_CELL','Топливная капсула'],['GEAR','Шестерня'],['IRON_PLATE','Железная пластина'],['GOLD_PLATE','Золотая пластина'],
     ['IRON_DUST','Железная пыль'],['GOLD_DUST','Золотая пыль']])new ItemType(id,title,id.toLowerCase()+'.png');
 
 const MOD_ID = /^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$/;

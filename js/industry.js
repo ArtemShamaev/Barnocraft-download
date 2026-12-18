@@ -8,15 +8,15 @@ let enabled=false;
 try { enabled=localStorage.getItem(setting)==='1'; } catch {}
 const directions=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
 const capacity={GENERATOR:80,WATER_WHEEL:24,BATTERY:400};
-const duration={CRUSHER:12,ELECTRIC_FURNACE:8,METAL_PRESS:10,CONVEYOR:2};
+const duration={CRUSHER:12,ELECTRIC_FURNACE:8,METAL_PRESS:10,CONVEYOR:2,MINER:24};
 const crushing={
   IRON:['IRON_DUST',2],GOLD:['GOLD_DUST',2],DEEP_IRON_ORE:['IRON_DUST',2],
   DEEP_GOLD_ORE:['GOLD_DUST',2],NETHER_GOLD_ORE:['GOLD_DUST',2],
   COBBLE:['GRAVEL',1],GRAVEL:['SAND',1],STONE:['COBBLE',1]
 };
-const pressing={IRON_INGOT:['IRON_PLATE',1],GOLD_INGOT:['GOLD_PLATE',1]};
-const items=new Set([...BC.factoryBlocks.map(([id])=>id),'GEAR','IRON_PLATE','GOLD_PLATE','IRON_DUST','GOLD_DUST']);
-const machine=b=>b>=B.GENERATOR && b<=B.CONVEYOR;
+const pressing={COAL:['FUEL_CELL',2],IRON_INGOT:['IRON_PLATE',1],GOLD_INGOT:['GOLD_PLATE',1]};
+const items=new Set([...BC.factoryBlocks.map(([id])=>id),'JETPACK','FUEL_CELL','GEAR','IRON_PLATE','GOLD_PLATE','IRON_DUST','GOLD_DUST']);
+const machine=b=>b>=B.GENERATOR && b<=B.MINER;
 const keyOf=(w,c)=>w.key(c.x,c.y,c.z);
 const free=(slot,id)=>!slot.item?BC.MAX_STACK:slot.item===id?BC.MAX_STACK-slot.count:0;
 const minus=(slot,n)=>stack(slot.item,slot.count-n);
@@ -31,12 +31,17 @@ function product(type,id){
   }
   return null;
 }
+const filters=[
+  ['Всё'],['Уголь','COAL'],['Железо','IRON','DEEP_IRON_ORE'],['Золото','GOLD','DEEP_GOLD_ORE','NETHER_GOLD_ORE'],
+  ['Камни','DIAMOND','EMERALD'],['Пыль','IRON_DUST','GOLD_DUST'],['Слитки','IRON_INGOT','GOLD_INGOT'],['Капсулы','FUEL_CELL']
+];
 function accepts(m,id){
+  if(m.type==='CONVEYOR'&&m.filter&&!filters[m.filter].includes(id))return false;
   return m.type==='GENERATOR'?id==='COAL':!!product(m.type,id);
 }
 function node(w,key,block){
   const [x,y,z]=w.unkey(key);
-  return {x,y,z,key,type:BC.BLOCK_NAMES[block],input:empty,output:empty,charge:0,burn:0,progress:0,active:false};
+  return {x,y,z,key,type:BC.BLOCK_NAMES[block],input:empty,output:empty,cursor:0,filter:0,charge:0,burn:0,progress:0,active:false};
 }
 
 // Transfer one item at a time. Never consume a source slot until a destination fits.
@@ -88,6 +93,23 @@ function wet(w,m){
   }
   return false;
 }
+// Scan in small batches. Only unmodified veins count, even after reloading.
+const ores=new Set(['IRON_ORE','GOLD_ORE','COAL_ORE','DIAMOND_ORE','DEEP_IRON_ORE',
+  'DEEP_GOLD_ORE','DEEP_COAL_ORE','DEEP_DIAMOND_ORE','DEEP_EMERALD_ORE','NETHER_GOLD_ORE'].map(id=>B[id]));
+function scan(w,m){
+  if(m.output.item||!w.hasRegion(m.x,m.z))return;
+  for(let n=0;n<81&&m.cursor<81*(m.y-1);n++){
+    const x=m.x+m.cursor%9-4,z=m.z+Math.floor(m.cursor/9)%9-4,y=m.y-1-Math.floor(m.cursor/81);
+    if(w.inside(x,y,z)&&!w.edits.has(w.key(x,y,z))){
+      const b=w.get(x,y,z);
+      if(ores.has(b)){
+        m.target={x,y,z,b};
+        return [BC.blockItem(b),1];
+      }
+    }
+    m.cursor++;m.progress=0;m.target=null;
+  }
+}
 function runGrid(w,nodes,grid){
   let power=0;
   for(const m of grid.storage)power+=m.charge;
@@ -97,7 +119,8 @@ function runGrid(w,nodes,grid){
     if(m.type==='WATER_WHEEL'){
       m.wet=wet(w,m);
       if(m.wet&&power<grid.capacity){power++;m.active=true;}
-    }else if(m.type!=='BATTERY')automate(w,nodes,m);
+    }else if(m.type==='MINER')pushItem(w,nodes,m,m.x,m.y+1,m.z);
+    else if(m.type!=='BATTERY'&&m.type!=='OVERDRIVE')automate(w,nodes,m);
   }
   for(const m of grid.generators){
     if(power>=grid.capacity)break;
@@ -112,11 +135,22 @@ function runGrid(w,nodes,grid){
   // Share an undersupplied grid fairly between running machines.
   const list=grid.consumers;
   for(let i=0;i<list.length&&power;i++){
-    const m=list[(grid.turn+i)%list.length],recipe=product(m.type,m.input.item);
+    const m=list[(grid.turn+i)%list.length],drill=m.type==='MINER';
+    const recipe=drill?scan(w,m):product(m.type,m.input.item);
     if(!recipe||free(m.output,recipe[0])<recipe[1])continue;
-    m.active=true;power--;grid.consumption++;
-    if(++m.progress>=duration[m.type]){
-      m.input=minus(m.input,1);m.progress=0;
+    const cost=drill?4:1;
+    if(power<cost)continue;
+    const boost=m.boost&&power>=3*cost&&m.progress+1<duration[m.type];
+    const used=boost?3*cost:cost;
+    m.active=true;power-=used;grid.consumption+=used;
+    m.progress+=boost?2:1;
+    if(m.progress>=duration[m.type]){
+      m.progress=0;
+      if(drill){
+        const {x,y,z}=m.target;
+        m.cursor++;m.target=null;
+        if(!w.set(x,y,z,B.AIR))continue;
+      }else m.input=minus(m.input,1);
       m.output=stack(recipe[0],m.output.count+recipe[1]);
     }
   }
@@ -141,8 +175,8 @@ class Industry {
       block===B.CHEST&&machine(heldBlock);
   }
   static entry(){
-    return {key:'native:industry',name:'Механика',version:'1.0',builtIn:true,enabled,
-      summary:'Энергия, переработка руды и автоматизация'};
+    return {key:'native:industry',name:'Механика',version:'1.1',builtIn:true,enabled,
+      summary:'Автобур, конвейеры, энергия и реактивный ранец'};
   }
   constructor(world){
     this.world=world;this.enabled=enabled;this.nodes=new Map();this.grids=null;this.elapsed=0;
@@ -166,7 +200,7 @@ class Industry {
       this.grids.push(grid);
       const queue=[start];seen.add(start.key);
       for(const m of queue){
-        m.grid=grid;
+        m.grid=grid;m.boost=false;
         if(m.type!=='POWER_CABLE')grid.devices.push(m);
         if(m.type==='GENERATOR')grid.generators.push(m);
         if(duration[m.type])grid.consumers.push(m);
@@ -175,6 +209,7 @@ class Industry {
           const x=m.x+dx,y=m.y+dy,z=m.z+dz;
           if(!w.inside(x,y,z))continue;
           const k=w.key(x,y,z);
+          if(this.nodes.get(k)?.type==='OVERDRIVE')m.boost=true;
           if(!seen.has(k)&&this.nodes.has(k)){seen.add(k);queue.push(this.nodes.get(k));}
         }
       }
@@ -193,6 +228,10 @@ class Industry {
   transfer(c,inv,action){
     const m=this.at(c);
     if(!m||!this.enabled)return 'Механика выключена';
+    if(action==='filter'&&m.type==='CONVEYOR'){
+      m.filter=(m.filter+1)%filters.length;
+      return 'Фильтр пропускает только новые предметы выбранной группы';
+    }
     if(action==='input'||action==='output'){
       const s=m[action];
       if(!s.item)return 'Пусто';
@@ -222,7 +261,12 @@ class Industry {
     if(!this.grids)this.rebuild();
     const g=m.grid;
     let status='Сеть подключена',fraction=g.capacity?g.power/g.capacity:0;
-    if(duration[m.type]){
+    if(m.type==='MINER'){
+      fraction=m.progress/duration.MINER;
+      status=m.output.item?'Заберите добычу':m.cursor>=81*(m.y-1)?'Участок исчерпан':
+        g.power<4&&!m.active?'Нужно 4 ед. энергии':m.target?BC.item(BC.blockItem(m.target.b)).title+' · Y '+m.target.y:'Поиск руды';
+    }else if(m.type==='OVERDRIVE')status='Разгон соседей ×2';
+    else if(duration[m.type]){
       const r=product(m.type,m.input.item);
       fraction=m.progress/duration[m.type];
       status=m.type==='CONVEYOR'&&m.output.item?'Выход занят':!r?'Нет сырья':free(m.output,r[0])<r[1]?'Выход заполнен':!g.power&&!m.active?'Нет энергии':
@@ -233,12 +277,12 @@ class Industry {
     }else if(m.type==='WATER_WHEEL')status=!m.wet?'Нужна вода рядом':m.active?'Колесо вращается':'Сеть заряжена';
     else if(m.type==='BATTERY')status='Заряд батареи '+m.charge+' / 400';
     else if(!g.capacity)status='Нет источника энергии';
-    return {status,fraction,power:g.power,capacity:g.capacity,devices:g.devices.length,
+    return {status,fraction,filter:filters[m.filter][0],boost:!!duration[m.type]&&m.boost,power:g.power,capacity:g.capacity,devices:g.devices.length,
       rate:4*(g.production-g.consumption),processor:!!duration[m.type]};
   }
   snapshot(){
     return [...this.nodes.values()].filter(m=>m.type!=='POWER_CABLE').map(
-      ({key,input,output,charge,burn,progress,active,wet})=>({key,input,output,charge,burn,progress,active,wet}));
+      ({key,input,output,charge,burn,progress,active,wet,cursor,filter})=>({key,input,output,charge,burn,progress,active,wet,cursor,filter}));
   }
   restore(data){
     this.nodes.clear();this.grids=null;this.elapsed=0;
@@ -247,11 +291,14 @@ class Industry {
       const m=this.nodes.get(row.key);if(!m)continue;
       const clamp=(n,max)=>Number.isInteger(n)?BC.clamp(n,0,max):0;
       const input=BC.restoreSlot(row.input),output=BC.restoreSlot(row.output);
+      // A filter change must not discard an item already on the belt.
       if(accepts(m,input.item))m.input=input;
+      if(m.type==='CONVEYOR')m.filter=clamp(row.filter,filters.length-1);
       if(duration[m.type])m.output=output;
       m.burn=clamp(row.burn,m.type==='GENERATOR'?160:0);
       m.charge=clamp(row.charge,capacity[m.type]||0);
-      m.progress=clamp(row.progress,m.input.item&&duration[m.type]?duration[m.type]-1:0);
+      if(m.type==='MINER')m.cursor=clamp(row.cursor,Math.max(0,81*(m.y-1)));
+      m.progress=clamp(row.progress,(m.input.item||m.type==='MINER')&&duration[m.type]?duration[m.type]-1:0);
       m.active=this.enabled&&!!row.active;m.wet=!!row.wet;
     }
   }

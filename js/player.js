@@ -72,7 +72,7 @@ class Player {
     this.health = Player.MAX_HEALTH; this.hunger = Player.MAX_HUNGER;
     this.hungerClock = 0; this.starvationClock = 0;
     this.respawnX = -1; this.respawnY = -1; this.respawnZ = -1;
-    this.creative = false;
+    this.creative = false;this.jetFuel=0;
   }
   setCreative(value) {
     this.sprinting = this.sneaking = false; this.regenClock = 0; this.creative = value; this.velocityY = 0; this.grounded = false; this.hungerClock = 0; this.starvationClock = 0;
@@ -110,6 +110,18 @@ class Player {
   inWater(world) {
     const p = this.position, x = Math.floor(p.x), y = Math.floor(p.y + .1), z = Math.floor(p.z);
     return world.get(x, y, z) === B.WATER && p.y + .1 < y + world.waterHeight(x, y, z);
+  }
+  jetpack(inv,dt,thrust){
+    if(thrust&&this.position.y<BC.HEIGHT+60){
+      if(this.jetFuel<1e-8&&inv.take('FUEL_CELL',1))this.jetFuel=5;
+      if(this.jetFuel>0){
+        this.jetFuel=Math.max(0,this.jetFuel-dt);
+        this.velocityY=Math.min(10,Math.max(1,this.velocityY)+42*dt);
+        this.grounded=false;
+      }
+    }
+    // Fold-out fins brake a descent even with empty tanks.
+    this.velocityY=Math.min(this.position.y>=BC.HEIGHT+60?0:10,Math.max(-5,this.velocityY));
   }
   update(world, dt, movement, jump) {
     const p = this.position;

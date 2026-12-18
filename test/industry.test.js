@@ -112,3 +112,63 @@ test('remote processing only accepts transfers to the machine under the crosshai
   assert.equal(at(0,0).input.count,2);
   assert.equal(inv.count('COAL'),0);
 });
+
+test('miner skips placed ore, resumes drilling and extracts a natural vein only once',t=>{
+  const {w,put,at,load}=factory(t);
+  put(0,0,B.MINER);put(1,0,B.GENERATOR);put(0,1,B.CHEST);
+  put(-4,-1,B.GOLD_ORE,196);
+  const r=BC.REGION;
+  w.region(197,196).blocks[(89*r+197%r)*r+196%r]=B.DEEP_IRON_ORE;
+  load(1,0,'COAL');
+  w.industry.tick(2);
+  assert.equal(at(0,0).progress,8);
+  assert.equal(at(0,0).cursor,1);
+  const saved=w.snapshot();
+  w.industry.restore(saved.industry);
+  w.industry.tick(4.5);
+  assert.equal(w.get(196,89,196),B.GOLD_ORE);
+  assert.equal(w.get(197,89,196),B.AIR);
+  assert.deepEqual(w.chestAt(200,91,200).slots[0],makeSlot('IRON',1));
+  assert.ok(at(0,0).cursor>1);
+});
+
+test('overdrive trades power for speed and press converts coal to jet fuel',t=>{
+  const {w,put,at,load}=factory(t);
+  put(0,0,B.GENERATOR);put(1,0,B.METAL_PRESS);put(2,0,B.OVERDRIVE);
+  load(0,0,'COAL');load(1,0,'COAL',2);
+  w.industry.tick(1.25);
+  assert.deepEqual(at(1,0).output,makeSlot('FUEL_CELL',2));
+  assert.equal(at(0,0).charge,5);
+  put(2,0,B.AIR);w.industry.tick(1.25);
+  assert.equal(at(1,0).progress,5);
+  w.industry.tick(1.25);assert.equal(at(1,0).output.count,4);
+});
+
+test('jetpack expends one capsule per five seconds of thrust and brakes without fuel',()=>{
+  const p=new BC.Player(),inv=new Inventory();
+  inv.add('FUEL_CELL',2);
+  for(let i=0;i<100;i++)p.jetpack(inv,.05,true);
+  assert.equal(inv.count('FUEL_CELL'),1);
+  assert.ok(p.velocityY>0);
+  p.jetpack(inv,.05,true);
+  assert.equal(inv.count('FUEL_CELL'),0);
+  p.velocityY=-22;p.jetpack(inv,.05,false);
+  assert.equal(p.velocityY,-5);
+});
+
+test('a filtered conveyor separates fuel from mixed ore and retains cargo across filter changes',t=>{
+  const {w,put,at,load}=factory(t);
+  put(0,0,B.CHEST);put(1,0,B.CONVEYOR);put(2,0,B.METAL_PRESS);
+  put(1,-1,B.GENERATOR);load(1,-1,'COAL');
+  w.orientation(201,90,200,1);
+  const c=w.chestAt(200,90,200),belt=at(1,0);
+  c.slots[0]=makeSlot('GOLD',4);c.slots[1]=makeSlot('COAL',1);
+  w.industry.transfer(belt,null,'filter');w.industry.tick(.25);
+  assert.equal(belt.input.item,'COAL');
+  w.industry.transfer(belt,null,'filter');
+  w.industry.restore(w.industry.snapshot());
+  assert.equal(at(1,0).filter,2);
+  w.industry.tick(5);
+  assert.equal(c.slots[0].count,4);
+  assert.deepEqual(at(2,0).output,makeSlot('FUEL_CELL',2));
+});

@@ -89,7 +89,7 @@ recipe('GILDED_BLACKSTONE',4,[' B ','BGB',' B '],{B:'BLACKSTONE',G:'GOLD_INGOT'}
 
 // Механика. The first machines need only base-game resources.
 const parts={I:'IRON_INGOT',P:'PLANK',S:'STICK',G:'GEAR',F:'FURNACE',C:'POWER_CABLE',
-  B:'COBBLE',X:'IRON_PLATE',A:'GOLD_PLATE',L:'GLASS',K:'COAL'};
+  B:'COBBLE',X:'IRON_PLATE',A:'GOLD_PLATE',L:'GLASS',K:'COAL',D:'DIAMOND',T:'BATTERY',R:'GENERATOR'};
 recipe('GEAR',2,[' I ','ISI',' I '],parts);
 recipe('POWER_CABLE',8,['III'],parts);
 recipe('GENERATOR',1,['IGI','IFI','ICI'],parts);
@@ -99,6 +99,9 @@ recipe('ELECTRIC_FURNACE',1,['ICI','LFL','ICI'],parts);
 recipe('METAL_PRESS',1,['III',' G ','BCB'],parts);
 recipe('CONVEYOR',4,['PPP','GCG'],parts);
 recipe('BATTERY',1,['XCX','AKA','XCX'],parts);
+recipe('OVERDRIVE',1,[' A ','GCG',' X '],parts);
+recipe('MINER',1,['XTX','GCG',' D '],parts);
+recipe('JETPACK',1,['ACA','XTX','R R'],parts);
 
 function matchPattern(grid) {
   const n = Math.sqrt(grid.length);

@@ -121,16 +121,28 @@ class Menu {
     this.text('Нажмите на мод, чтобы включить или выключить его', 11, 0, -211, C.SUB);
     if (message) this.text(message, 12, 0, -278, C.WARN);
   }
-  showIndustryGuide(){
-    this.beginPanel('Механика','Первая линия переработки руды',640,600);
-    const line=['GENERATOR','POWER_CABLE','CRUSHER','ELECTRIC_FURNACE','CHEST'];
+  showIndustryGuide(advanced){
+    this.beginPanel('Механика',advanced?'От добычи до полёта':'Первая линия переработки руды',640,600);
+    const line=advanced?['MINER','CONVEYOR','METAL_PRESS','FUEL_CELL','JETPACK']:['GENERATOR','POWER_CABLE','CRUSHER','ELECTRIC_FURNACE','CHEST'];
     line.forEach((id,i)=>{
       const x=-260+i*112;
       this.drawSlot(BC.makeSlot(id,1),x,127,70);
       if(i<4)this.text('→',21,x+89,154,C.ACCENT);
-      this.text(['Генератор','Кабель','Дробилка','Электропечь','Сундук'][i],13,x+35,108);
+      this.text((advanced?['Автобур','Конвейер','Пресс','Капсула','Ранец']:['Генератор','Кабель','Дробилка','Электропечь','Сундук'])[i],13,x+35,108);
     });
-    const steps=[
+    const steps=advanced?[
+      'Сделайте пластины из железа и золота в прессе.',
+      'Соберите аккумулятор, затем автобур. Подайте питание.',
+      'Бур ищет руду под собой на участке 9 × 9 до дна мира.',
+      'Поставьте сверху сундук. Когда руда закончится,',
+      'перенесите бур. На ленте к прессу выберите фильтр «Уголь».',
+      'Подготовьте топливо и соберите реактивный ранец.',
+      'Уголь даёт две капсулы по 5 секунд тяги. В выживании',
+      'возьмите ранец в руку и держите кнопку прыжка.',
+      'Отпустите её для плавной посадки. Не убирайте ранец!',
+      'Ускоритель рядом со станком удваивает скорость,',
+      'если сети хватает на тройной расход энергии.'
+    ]:[
       'На верстаке откройте последние страницы книги рецептов.',
       'Поставьте генератор рядом с дробилкой или соедините',
       'их кабелем. Блоки должны соприкасаться гранями.',
@@ -144,7 +156,8 @@ class Menu {
       'Для передачи по горизонтали поставьте конвейер по стрелке.'
     ];
     steps.forEach((t,i)=>this.text(t,14,-276,63-i*26,i===0||i===5?C.ACCENT:C.WHITE,'left'));
-    this.button('back','К списку модов',-155,-260,310,46,C.GREEN,17);
+    this.button('back','К списку модов',-275,-260,230,46,C.NORMAL,16);
+    this.button(advanced?'factory_guide':'factory_advanced',advanced?'Первая линия':'Бур и полёты',-25,-260,300,46,C.GREEN,17);
   }
   showIndustry(inv,system,m,message){
     const info=system.info(m);
@@ -153,14 +166,16 @@ class Menu {
       WATER_WHEEL:'Поставьте рядом воду. Колесо вырабатывает 4 ед. энергии в секунду.',
       POWER_CABLE:'Соединяйте устройства кабелем по граням блоков.',
       CRUSHER:'Железо или золото → 2 пыли. Булыжник → гравий → песок.',
-      METAL_PRESS:'Железный или золотой слиток → пластина для аккумулятора.',
+      METAL_PRESS:'Слиток → пластина. Уголь → две капсулы для реактивного ранца.',
+      MINER:'Добывает руду под собой на участке 9 × 9. Сундук ставьте сверху.',
+      OVERDRIVE:'Удваивает скорость соседних станков при тройном расходе энергии.',
       ELECTRIC_FURNACE:'Плавит пыль и руду, обжигает кирпичи и готовит еду.',
       CONVEYOR:'Лента берёт предмет сзади и передаёт по стрелке. Нужна энергия.',
       BATTERY:'Хранит до 400 ед. энергии для соседних станков.'
     };
     this.beginPanel(BC.item(m.type).title,tips[m.type],640,600);
     this.drawSlot(BC.makeSlot(m.type,1),-266,121,84);
-    if(info.processor||m.type==='GENERATOR'){
+    if(info.processor&&m.type!=='MINER'||m.type==='GENERATOR'){
       this.panelSlot('factory:input',m.input,-144,128,60,'Забрать со входа');
       this.text(m.type==='GENERATOR'?'Уголь':'Сырьё',13,-114,106,C.SUB);
     }
@@ -175,7 +190,12 @@ class Menu {
     this.text(message||'Нажмите на стопку для загрузки или на слот станка, чтобы забрать',13,0,29,message?C.WARN:C.SUB);
     this.playerStorage(inv,-30,46);
     this.hotbar(inv,-196,46);
-    this.text(m.type==='CONVEYOR'?'Поворот ленты — поворачивателем':'Вход сверху  ·  Выход снизу',13,0,-245,C.SUB);
+    if(m.type==='CONVEYOR'){
+      this.button('factory:filter','Фильтр · '+info.filter,-150,-265,300,42,C.GREEN,16);
+      return;
+    }
+    const note=m.type==='MINER'?'Выход сверху  ·  16 ед./с':info.processor?'Вход сверху  ·  Выход снизу':'Подключение по граням';
+    this.text(note+(info.boost?'  ·  Ускоритель подключён':''),13,0,-245,C.SUB);
   }
   showDeleteWorld(name, message) {
     this.clear(); this.card(500, 360, 128);

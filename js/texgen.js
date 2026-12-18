@@ -117,6 +117,16 @@ function factoryTile(id){
     const dx=x-7.5,dy=y-7.5,r=Math.hypot(dx,dy),u=Math.abs(dx),v=Math.abs(dy);
     const rim=Math.min(x,y,15-x,15-y),hash=BC.mix(119,x,y);
     const shade=dx+dy<0?edge:steel;
+    if(id==='jetpack'){
+      if(u<2)return v<4?cyan:v<5?dark:null;
+      if(u>7||!rim)return null;
+      if(y>11)return u<3||u>6?null:y===12?dark:y===13?light:brass;
+      return y<3||y>9?copper:y===4||y===8?light:u===3.5?edge:steel;
+    }
+    if(id==='fuel_cell'){
+      if(v>6||u>3)return null;
+      return v>4?steel:u>2?dark:v>3?brass:dx<0?light:0xfffa6723;
+    }
     if(id==='gear'){
       const tooth=Math.cos(8*Math.atan2(dy,dx))>.1;
       if(r<2||r>(tooth?7.8:5.7))return null;
@@ -158,6 +168,14 @@ function factoryTile(id){
       if(r>4.4)return dy<0?brass:copper;
       return u<1||v<1||u===v?brass:0xff155765;
     }
+    if(id==='miner'){
+      if(y<5)return x%4<2?light:dark;
+      if(u>3-(y-6)*.38)return shadow;
+      return (x+y)%4<2?cyan:steel;
+    }
+    if(id==='overdrive'){
+      return (x-Math.floor(v)+12)%5<2?cyan:dark;
+    }
     if(id==='battery'){
       if(y===3&&u<2)return brass;
       if(u>=4||y<5||y===12)return edge;
@@ -184,7 +202,7 @@ function factoryTile(id){
 }
 const GEN = {
   'conveyor_side.png':()=>factoryTile('conveyor_side'),
-  ...Object.fromEntries([...BC.factoryBlocks.map(([id])=>id),'GEAR','IRON_DUST','GOLD_DUST','IRON_PLATE','GOLD_PLATE']
+  ...Object.fromEntries([...BC.factoryBlocks.map(([id])=>id),'JETPACK','FUEL_CELL','GEAR','IRON_DUST','GOLD_DUST','IRON_PLATE','GOLD_PLATE']
     .map(id=>[id.toLowerCase()+'.png',()=>factoryTile(id.toLowerCase())])),
   'flint.png':()=>realmTile('flint'), 'igniter.png':()=>realmTile('igniter'),
   'end_stone.png':()=>realmTile('end_stone'),

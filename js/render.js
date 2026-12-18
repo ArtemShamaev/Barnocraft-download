@@ -673,7 +673,7 @@ class WorldView {
     const pose=this.rotorPose;
     for(const m of system.nodes.values()){
       if(!m.active||Math.abs(m.x-px)>28||Math.abs(m.z-pz)>28||!this.loadedAt(m.x,m.z))continue;
-      if(m.type!=='WATER_WHEEL'&&m.type!=='CRUSHER')continue;
+      if(m.type!=='WATER_WHEEL'&&m.type!=='CRUSHER'&&m.type!=='MINER')continue;
       for(const [x,z] of [[Math.sign(px-m.x-.5),0],[0,Math.sign(pz-m.z-.5)]]){
         if(!x&&!z||count>=128)continue;
         if(BC.SOLID[this.world.get(m.x+x,m.y,m.z+z)])continue;
